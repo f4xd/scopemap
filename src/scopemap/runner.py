@@ -72,7 +72,19 @@ class Network:
     environ: Mapping[str, str] = field(default_factory=dict)
 
 
-def real_network(environ: Mapping[str, str], nameservers: tuple[str, ...] = ()) -> Network:
+def real_network(
+    environ: Mapping[str, str], nameservers: tuple[str, ...] = (), *, active: bool = False
+) -> Network:
+    """The real network. For an active run the resolver is set up now, so that a
+    machine without one is reported before anything else happens."""
+    if active:
+        resolver = SystemResolver(nameservers)
+        return Network(
+            source_transport=lambda: real_transport(True),
+            target_transport=real_transport,
+            resolver=lambda: resolver,
+            environ=environ,
+        )
     return Network(
         source_transport=lambda: real_transport(True),
         target_transport=real_transport,

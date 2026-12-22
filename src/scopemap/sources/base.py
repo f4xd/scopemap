@@ -168,7 +168,7 @@ class SourceHttp:
             except (httpx.TimeoutException, TimeoutError) as exc:
                 raise SourceError("timeout", "no answer in time") from exc
             except httpx.TransportError as exc:
-                raise SourceError("network", type(exc).__name__) from exc
+                raise SourceError("network", _network_detail(exc)) from exc
 
             if status in (301, 302, 307, 308) and "location" in response_headers:
                 redirects += 1
@@ -234,6 +234,18 @@ class SourceHttp:
                 raise SourceError("invalid_response", "the answer could not be decoded") from exc
             finally:
                 await response.aclose()
+
+
+def _network_detail(exc: httpx.TransportError) -> str:
+    """What went wrong on the way to a source, in words that are safe to keep.
+
+    A protocol error raised on this side can quote a request header, and a
+    request header can hold an API key, so only its type is reported.
+    """
+    name = type(exc).__name__
+    if isinstance(exc, httpx.LocalProtocolError) or not str(exc):
+        return name
+    return f"{name}: {exc}"
 
 
 class Source(ABC):

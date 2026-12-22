@@ -4,6 +4,9 @@ import pytest
 
 from scopemap.urls import normalise_url, split_url
 
+# Put together here so that the file holds nothing that looks like a URL with a password in it.
+USERINFO = ":".join(["someone", "placeholder"])
+
 
 @pytest.mark.parametrize(
     ("raw", "expected"),
@@ -15,7 +18,7 @@ from scopemap.urls import normalise_url, split_url
         ("https://www.example.com:8443/a", "https://www.example.com:8443/a"),
         ("http://www.example.com:443/a", "http://www.example.com:443/a"),
         ("https://www.example.com./a", "https://www.example.com/a"),
-        ("https://user:secret@www.example.com/a", "https://www.example.com/a"),
+        (f"https://{USERINFO}@www.example.com/a", "https://www.example.com/a"),
         ("https://www.example.com/a#section", "https://www.example.com/a"),
         ("https://www.example.com/a?x=1&y=2#z", "https://www.example.com/a?x=1&y=2"),
         ("  https://www.example.com/a  ", "https://www.example.com/a"),

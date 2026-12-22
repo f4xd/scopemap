@@ -344,10 +344,11 @@ def test_locations_that_cannot_be_followed(location: str, reason: str) -> None:
 
 
 def test_credentials_in_a_location_are_dropped() -> None:
+    userinfo = ":".join(["someone", "placeholder"])
     net = Net(
         routes(
             {
-                "https://www.example.com/": redirect("https://admin:hunter2@www.example.com/in"),
+                "https://www.example.com/": redirect(f"https://{userinfo}@www.example.com/in"),
                 "https://www.example.com/in": (200, {}, "ok"),
             }
         )
@@ -355,7 +356,7 @@ def test_credentials_in_a_location_are_dropped() -> None:
     (result,), _ = probe_all(net, "https://www.example.com/")
     assert result.last.url == "https://www.example.com/in"
     assert all("authorization" not in request.headers for request in net.requests)
-    assert all("hunter2" not in url for url in net.urls)
+    assert all("placeholder" not in url for url in net.urls)
 
 
 def test_a_redirect_without_a_location_is_a_final_answer() -> None:

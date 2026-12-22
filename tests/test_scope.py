@@ -476,11 +476,6 @@ def test_local_addresses(address: str) -> None:
         "192.0.2.10",
         "198.51.100.7",
         "203.0.113.5",
-        "172.15.255.255",
-        "172.32.0.1",
-        "100.63.255.255",
-        "100.128.0.1",
-        "192.167.1.1",
         "2001:db8::10",
         "::ffff:192.0.2.10",
         "not an address",
@@ -489,3 +484,22 @@ def test_local_addresses(address: str) -> None:
 )
 def test_addresses_that_are_not_local(address: str) -> None:
     assert not is_local_address(address)
+
+
+def test_the_list_of_local_networks_is_exactly_this() -> None:
+    from scopemap import hostnames
+
+    assert {str(network) for network in hostnames._LOCAL_NETWORKS} == {
+        "0.0.0.0/8",
+        "10.0.0.0/8",
+        "100.64.0.0/10",
+        "127.0.0.0/8",
+        "169.254.0.0/16",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "224.0.0.0/3",
+        "::/127",
+        "fc00::/7",
+        "fe80::/10",
+        "ff00::/8",
+    }

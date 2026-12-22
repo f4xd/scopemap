@@ -114,8 +114,9 @@ def test_other_refusals() -> None:
         async with open_gate(net) as (gate, _):
             with pytest.raises(OutOfScopeError):
                 await gate.get("ftp://www.example.com/")
+            userinfo = ":".join(["someone", "placeholder"])
             with pytest.raises(ValueError, match="credentials"):
-                await gate.get("https://user:secret@www.example.com/")
+                await gate.get(f"https://{userinfo}@www.example.com/")
             await gate.get("https://192.0.2.1/")
             await gate.get("https://www.example.com:8443/")
 

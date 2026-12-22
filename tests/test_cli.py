@@ -452,8 +452,8 @@ def test_without_fixtures_the_real_network_is_what_gets_built(
     # building the network is replaced, so nothing is resolved or sent.
     built: list[tuple[Any, ...]] = []
 
-    def record(environ: Any, nameservers: tuple[str, ...] = ()) -> Any:
-        built.append((dict(environ).get("CERTSPOTTER_API_KEY"), nameservers))
+    def record(environ: Any, nameservers: tuple[str, ...] = (), *, active: bool = False) -> Any:
+        built.append((dict(environ).get("CERTSPOTTER_API_KEY"), nameservers, active))
         return runner.fixture_network(FixtureWorld())
 
     monkeypatch.setattr(cli, "real_network", record)
@@ -463,7 +463,30 @@ def test_without_fixtures_the_real_network_is_what_gets_built(
         "--resolver", "192.0.2.53", "--quiet",
     )  # fmt: skip
     assert status == 0
-    assert built == [("placeholder", ("192.0.2.53",))]
+    assert built == [("placeholder", ("192.0.2.53",), False)]
+
+    assert run_cli("run", "--scope", str(EXAMPLE_SCOPE), "--resolver", "dns.example.net") == 2
+    assert "--resolver: 'dns.example.net' is not an IP address" in run_cli.err
+    assert len(built) == 1
+    assert not Path("scopemap-workspace").exists()
+
+
+def test_an_active_run_sets_up_its_resolver_before_anything_else(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    made: list[tuple[str, ...]] = []
+
+    class Recording:
+        def __init__(self, nameservers: tuple[str, ...] = ()) -> None:
+            made.append(tuple(nameservers))
+
+    monkeypatch.setattr(runner, "SystemResolver", Recording)
+    passive = runner.real_network({}, ("192.0.2.53",))
+    assert made == []
+    active = runner.real_network({}, ("192.0.2.53",), active=True)
+    assert made == [("192.0.2.53",)]
+    assert active.resolver() is active.resolver()
+    assert passive.environ == {}
 
 
 # Commands that read a workspace ----------------------------------------------

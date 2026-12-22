@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import ipaddress
 import json
 import os
 import sys
@@ -338,6 +339,15 @@ def _extra_names(path: str | None) -> tuple[str, ...]:
     return tuple(name for name in names if name)
 
 
+def _resolvers(values: Sequence[str]) -> tuple[str, ...]:
+    for value in values:
+        try:
+            ipaddress.ip_address(value)
+        except ValueError as exc:
+            raise UsageError(f"--resolver: {value!r} is not an IP address") from exc
+    return tuple(values)
+
+
 def _config(args: argparse.Namespace) -> RunConfig:
     return RunConfig(
         active=args.active,
@@ -528,9 +538,10 @@ def _cmd_run(args: argparse.Namespace) -> int:
     if args.dry_run:
         _out(render_plan(scope, config, environ))
         return EXIT_OK
-    network = (
-        fixture_network(world) if world is not None else real_network(environ, tuple(args.resolver))
-    )
+    if world is not None:
+        network = fixture_network(world)
+    else:
+        network = real_network(environ, _resolvers(args.resolver), active=config.active)
 
     workspace = Path(args.workspace)
     workspace.mkdir(mode=0o700, parents=True, exist_ok=True)

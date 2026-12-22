@@ -488,7 +488,21 @@ def test_transport_failures_become_source_errors() -> None:
     assert ask(CrtSh(), timeout).error.kind == "timeout"
     network = ask(CrtSh(), refused)
     assert network.error.kind == "network"
-    assert network.error.detail == "ConnectError"
+    assert network.error.detail == "ConnectError: connection refused"
+
+
+def test_a_key_that_cannot_be_sent_is_never_quoted_in_the_error() -> None:
+    # A key with a line break in it is refused by the HTTP layer, whose message
+    # quotes the header. That message must not reach the events.
+    bad_key = "placeholder\nX-Injected: 1"
+
+    def quoting(request: httpx.Request) -> httpx.Response:
+        raise httpx.LocalProtocolError(f"Illegal header value {bad_key!r}")
+
+    asked = ask(CertSpotter(), quoting, key=bad_key)
+    assert asked.error.kind == "network"
+    assert asked.error.detail == "LocalProtocolError"
+    assert "placeholder" not in json.dumps(asked.events)
 
 
 def test_redirects_stay_on_the_source() -> None:
