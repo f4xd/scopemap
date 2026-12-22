@@ -885,6 +885,26 @@
     {
       "why": "spoofing header X-Method-Override",
       "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"X-Method-Override\": \"v\" }\n"
+    },
+    {
+      "why": "name with U+001C at its edge, which is not white space and does not print",
+      "scope": "version: 1\nprogrammes:\n  - name: \"\\x1cabc\"\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "name with U+001F at its edge, which is not white space and does not print",
+      "scope": "version: 1\nprogrammes:\n  - name: \"abc\\x1f\"\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "name with a byte order mark at its edge, which is not white space and does not print",
+      "scope": "version: 1\nprogrammes:\n  - name: \"\\ufeffabc\"\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "name with a zero width space at its edge, which is not white space and does not print",
+      "scope": "version: 1\nprogrammes:\n  - name: \"abc\\u200b\"\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "names that differ only by a next-line character (U+0085) at the edge are duplicates",
+      "scope": "version: 1\nprogrammes:\n  - name: abc\n    include: [\"example.com\"]\n  - name: \"abc\\x85\"\n    include: [\"example.org\"]\n"
     }
   ],
   "redirects": [
@@ -1012,6 +1032,14 @@
     {
       "why": "longest wildcard entry",
       "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"*.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.abc\"]\n"
+    },
+    {
+      "why": "next-line characters (U+0085) around a name are white space and are removed",
+      "scope": "version: 1\nprogrammes:\n  - name: \"\\x85abc\\x85\"\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "a no-break space, a line separator and an ideographic space around a name are removed",
+      "scope": "version: 1\nprogrammes:\n  - name: \"\\xa0\\u2028abc\\u3000\"\n    include: [\"example.com\"]\n"
     }
   ]
 }

@@ -1329,7 +1329,11 @@ def named(name: str) -> str:
         ("  padded  ", "padded"),
         ("\ta\n", "a"),
         ("\xa0a\xa0", "a"),
-        ("\N{ZERO WIDTH NO-BREAK SPACE}a", "a"),
+        # U+0085 is white space, and so are the line and paragraph separators.
+        ("a\x85", "a"),
+        ("\x85a\x85", "a"),
+        ("\N{LINE SEPARATOR}a\N{PARAGRAPH SEPARATOR}", "a"),
+        ("\x0b\x0ca\N{OGHAM SPACE MARK}\N{MEDIUM MATHEMATICAL SPACE}", "a"),
         ("\N{IDEOGRAPHIC SPACE}a\N{EM SPACE}", "a"),
         ("Example programme 2026", "Example programme 2026"),
         ("two  spaces", "two  spaces"),
@@ -1352,16 +1356,23 @@ def test_programme_names_that_rule_22_allows(written: str, name: str) -> None:
         ("   ", "'name' is missing or empty"),
         ("\t\n", "'name' is missing or empty"),
         ("\xa0", "'name' is missing or empty"),
+        ("\x85", "'name' is missing or empty"),
         ("a" * 101, "'name' is longer than 100 characters"),
         ("a\x07b", "'name' contains a character that does not print"),
         ("a\tb", "'name' contains a character that does not print"),
         ("a\nb", "'name' contains a character that does not print"),
         ("a\x7fb", "'name' contains a character that does not print"),
         ("a\x85b", "'name' contains a character that does not print"),
-        # At the end of a name too: it is not among what trim() takes off in JavaScript.
-        ("a\x85", "'name' contains a character that does not print"),
         ("a\xa0b", "'name' contains a character that does not print"),
+        # Not white space: at the edge of a name they stay, and they do not print.
         ("\x1fa", "'name' contains a character that does not print"),
+        ("\x1ca", "'name' contains a character that does not print"),
+        ("a\x1d", "'name' contains a character that does not print"),
+        ("a\x1e", "'name' contains a character that does not print"),
+        ("\N{ZERO WIDTH NO-BREAK SPACE}a", "'name' contains a character that does not print"),
+        ("a\N{ZERO WIDTH NO-BREAK SPACE}", "'name' contains a character that does not print"),
+        ("\N{ZERO WIDTH NO-BREAK SPACE}", "'name' contains a character that does not print"),
+        ("a\N{ZERO WIDTH SPACE}", "'name' contains a character that does not print"),
         ("a\N{ZERO WIDTH SPACE}b", "'name' contains a character that does not print"),
         ("a\N{RIGHT-TO-LEFT OVERRIDE}b", "'name' contains a character that does not print"),
     ],
@@ -1385,7 +1396,7 @@ def test_names_that_are_equal_after_trimming_are_duplicates() -> None:
             f"  - name: {json.dumps(second)}\n    include: ['y.test']\n"
         )
 
-    for first, second in (("a", " a "), ("a", "a"), ("a b", "\ta b\xa0")):
+    for first, second in (("a", " a "), ("a", "a"), ("a b", "\ta b\xa0"), ("abc", "abc\x85")):
         assert problems_of(two(first, second)) == [
             f"programme name {first!r} is used more than once"
         ]

@@ -160,8 +160,12 @@ programmes:
   a missing or unsupported `version`, an empty `programmes` list, and a programme without
   a name or with an empty `include` (rule 8). A key is given once in a mapping (rule 12).
 - A programme name has 1 to 100 printable characters, counted as Unicode code points,
-  once the white space around it is removed. Two names that are equal after that are
-  duplicates (rules 12 and 22).
+  once the white space around it is removed. White space is what Unicode calls white
+  space and nothing else: U+0009 to U+000D, U+0020, U+0085, U+00A0, U+1680, U+2000 to
+  U+200A, U+2028, U+2029, U+202F, U+205F and U+3000. U+001C to U+001F and the byte order
+  mark U+FEFF are not white space: at the edge of a name they stay, and the name is
+  refused because they do not print. Two names that are equal once the white space is
+  removed are duplicates (rules 12 and 22).
 - `include` and `exclude` are lists of strings. `exclude:` with nothing after it is an
   error; write `[]` for none (rule 11).
 - An entry is a bare host, a wildcard, an IP address or a CIDR range, in its plain
@@ -243,11 +247,8 @@ One kind of entry is refused although no rule names it: an IPv6 address with a z
 (`fe80::1%eth0`), which names an interface of this machine. It is never in scope as a
 host either, and neither is an IPv6 address followed by a dot.
 
-The white space taken off both ends of a programme name is what `trim()` removes in
-JavaScript, so that both tools trim alike. That is what Unicode calls white space, with
-two differences: a byte order mark is taken off as well, and U+0085, which can only be
-written as an escape, is not. A character of a name is printable when Unicode says it
-prints: a letter with an accent is, a no-break space inside a name is not.
+A character of a programme name is printable when Unicode says it prints: a letter with
+an accent is, a no-break space inside a name is not.
 
 Address ranges decide scope and nothing else: the tool never sweeps a range. A single
 address listed in `include` is mapped in active mode like a listed host name.

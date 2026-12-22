@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 
 from scopemap.scope import (
+    _SURROUNDING,
     CLIENT_OWNED_HEADERS,
     MAX_CONCURRENCY,
     MAX_REQUESTS_PER_SECOND,
@@ -37,7 +38,7 @@ SCOPE = parse_scope(CASES["scope"])
 
 # The file is shared with the JavaScript analyzer and must stay identical in
 # both repositories. Change it in both places, then update this hash.
-SHARED_SHA256 = "de189883914483c96c5efc819601029283ff0bcf251ad7538af1e8704e51d437"
+SHARED_SHA256 = "a4c0d53bb3f46e1272938806cc7a8b47cad632c4aeaed01886d5732a73b4ac33"
 
 
 def test_shared_cases_file_is_unchanged() -> None:
@@ -54,8 +55,8 @@ def test_every_list_of_cases_is_run() -> None:
         "redirects",
     }
     assert len(CASES["match"]) == 65
-    assert len(CASES["invalid_files"]) == 149
-    assert len(CASES["valid_files"]) == 27
+    assert len(CASES["invalid_files"]) == 154
+    assert len(CASES["valid_files"]) == 29
     assert len(CASES["redirects"]) == 3
     # No file is expected to be both refused and accepted.
     assert not {case["scope"] for case in CASES["invalid_files"]} & {
@@ -85,7 +86,12 @@ def test_valid_file_loads(case: dict[str, Any]) -> None:
 
 def test_what_the_valid_files_mean() -> None:
     by_reason = {case["why"]: parse_scope(case["scope"]) for case in CASES["valid_files"]}
-    assert len(by_reason) == 27
+    assert len(by_reason) == 29
+    for why in (
+        "next-line characters (U+0085) around a name are white space and are removed",
+        "a no-break space, a line separator and an ideographic space around a name are removed",
+    ):
+        assert by_reason[why].programmes[0].name == "abc"
     # None of them is odd enough for this tool to warn about.
     assert {scope.warnings for scope in by_reason.values()} == {()}
 
@@ -255,6 +261,26 @@ def test_the_reserved_words_are_the_ones_rule_19_names() -> None:
         with pytest.raises(ScopeError, match="put it in quotes"):
             parse_scope(bare)
         assert parse_scope(bare.replace(address, f'"{address}"')).check(address).in_scope
+
+
+def test_the_white_space_around_a_name_is_exactly_what_rule_22_lists() -> None:
+    listed = rule(22).split("white space:")[1].split("and nothing else")[0]
+    codes: set[int] = set()
+    for first, last in re.findall(r"U\+([0-9A-F]{4})(?: to U\+([0-9A-F]{4}))?", listed):
+        codes.update(range(int(first, 16), int(last or first, 16) + 1))
+    assert len(codes) == 25
+    assert {ord(char) for char in _SURROUNDING} == codes
+    # What the rule names as not white space, and the zero width space of the cases.
+    assert not codes & {0x1C, 0x1D, 0x1E, 0x1F, 0x200B, 0xFEFF}
+    for code in sorted(codes):
+        name = json.dumps(chr(code) + "abc" + chr(code))
+        text = f"version: 1\nprogrammes:\n  - name: {name}\n    include: ['x.test']\n"
+        assert parse_scope(text).programmes[0].name == "abc", hex(code)
+    for code in (0x1C, 0x1D, 0x1E, 0x1F, 0x200B, 0xFEFF):
+        for name in (json.dumps(chr(code) + "abc"), json.dumps("abc" + chr(code))):
+            text = f"version: 1\nprogrammes:\n  - name: {name}\n    include: ['x.test']\n"
+            with pytest.raises(ScopeError, match="does not print"):
+                parse_scope(text)
 
 
 def test_the_bounds_are_the_ones_rule_20_gives() -> None:

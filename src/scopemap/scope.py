@@ -90,14 +90,17 @@ _HEADER_VALUE = re.compile(r"[\x21-\x7e](?:[\x20-\x7e\t]*[\x21-\x7e])?")
 # concurrency at most four digits.
 _RATE = re.compile(r"(?:0|[1-9][0-9]{0,3})(?:\.[0-9]{1,3})?")
 _COUNT = re.compile(r"[1-9][0-9]{0,3}")
-# Rule 22: the white space taken off both ends of a programme name. This is
-# what trim() removes in ECMAScript, so that both tools trim alike.
+# Rule 22: the white space taken off both ends of a programme name. These are
+# the code points the rule lists, which is what Unicode calls white space, and
+# nothing else: not U+001C to U+001F, which Python's own strip() would take,
+# and not the byte order mark, which trim() takes in JavaScript.
 _SURROUNDING = "".join(
     chr(code)
     for code in (
-        *(0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x20, 0xA0, 0x1680),
+        *range(0x09, 0x0E),
+        *(0x20, 0x85, 0xA0, 0x1680),
         *range(0x2000, 0x200B),
-        *(0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF),
+        *(0x2028, 0x2029, 0x202F, 0x205F, 0x3000),
     )
 )
 _MAPPED_IPV4 = ipaddress.IPv6Network("::ffff:0:0/96")
