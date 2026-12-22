@@ -517,3 +517,20 @@ def test_module_entry_point() -> None:
     with pytest.raises(SystemExit) as exit_:
         runpy.run_module("scopemap", run_name="__main__", alter_sys=True)
     assert exit_.value.code in (0, 2)
+
+
+def test_a_run_that_cannot_write_its_events_is_marked_failed(
+    run_cli: Cli, tmp_path: Path, no_real_network: None
+) -> None:
+    workspace = tmp_path / "ws"
+    blocker = tmp_path / "a-file"
+    blocker.write_text("not a directory", encoding="utf-8")
+    status = run_cli(*RUN, "--workspace", str(workspace), "--events", str(blocker / "events.jsonl"))
+    assert status == 1
+    assert "error:" in run_cli.err
+    assert run_cli("runs", "--workspace", str(workspace)) == 0
+    assert run_cli.out.splitlines()[1].split()[3] == "failed"
+    # The next run is not compared with it and works as usual.
+    assert run_cli(*RUN, "--workspace", str(workspace), "--quiet") == 0
+    assert run_cli("diff", "--workspace", str(workspace)) == 2
+    assert "no complete run before run 2" in run_cli.err

@@ -591,8 +591,13 @@ def _cmd_run(args: argparse.Namespace) -> int:
                         state.finish_run(runner.snapshot)
                     raise
 
-        with asyncio.Runner(loop_factory=VirtualTimeLoop if virtual else None) as loop_runner:
-            snapshot, interrupted = loop_runner.run(execute())
+        try:
+            with asyncio.Runner(loop_factory=VirtualTimeLoop if virtual else None) as loop_runner:
+                snapshot, interrupted = loop_runner.run(execute())
+        except BaseException:
+            # Nothing could be stored for this run. Do not leave it marked as running.
+            state.abandon_run(run_id)
+            raise
         state.finish_run(snapshot)
         previous = state.previous(run_id)
         diff = compare(state.snapshot(previous), snapshot) if previous is not None else None

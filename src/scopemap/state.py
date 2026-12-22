@@ -186,6 +186,13 @@ class State:
             raise StateError("the state file did not hand out a run number")
         return cursor.lastrowid
 
+    def abandon_run(self, run_id: int) -> None:
+        """Mark a run that never got to store anything as failed."""
+        with self._db:
+            self._db.execute(
+                "UPDATE runs SET status = 'failed' WHERE id = ? AND status = 'running'", (run_id,)
+            )
+
     def finish_run(self, snapshot: Snapshot) -> None:
         """Store everything a run found, in one transaction."""
         run = snapshot.run

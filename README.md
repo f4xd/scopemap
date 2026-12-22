@@ -594,6 +594,8 @@ the file format.
 - Scope is decided by name, not by where a name points; the one exception is the rule
   above for names on local addresses. A name in scope that resolves to somebody else's
   platform is still probed; exclude it if the programme's rules say so.
+- The rule for local addresses relies on the tool's own lookup. The connection is then
+  made by name through the resolver of the system, which could answer differently.
 - DNS lookups go through your recursive resolver, so its operator sees the names, and
   the authoritative servers of the target see the lookups that follow. Only passive mode
   is passive.

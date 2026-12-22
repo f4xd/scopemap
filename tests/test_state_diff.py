@@ -80,6 +80,16 @@ def test_runs_are_numbered_and_listed(tmp_path: Path, active: Ran, passive: Ran)
         assert state.previous(1) is None
 
 
+def test_a_run_that_stored_nothing_can_be_marked_failed(tmp_path: Path, active: Ran) -> None:
+    with State(tmp_path / "state.sqlite3") as state:
+        finished = stored(state, active.snapshot)
+        running = state.begin_run(mode="passive", scope=SCOPE, started_at=STARTED)
+        state.abandon_run(running)
+        state.abandon_run(finished)
+        assert [(run.id, run.status) for run in state.runs()] == [(1, "complete"), (2, "failed")]
+        assert state.latest() == 1
+
+
 def test_interrupted_runs_are_kept_but_not_used_as_a_baseline(tmp_path: Path, active: Ran) -> None:
     with State(tmp_path / "state.sqlite3") as state:
         stored(state, active.snapshot)
