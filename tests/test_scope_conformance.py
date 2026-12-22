@@ -26,7 +26,7 @@ SCOPE = parse_scope(CASES["scope"])
 
 # The file is shared with the JavaScript analyzer and must stay identical in
 # both repositories. Change it in both places, then update this hash.
-SHARED_SHA256 = "ec54f98454b055472efaf5c47d089d3a3e65447b717ac74a4c410925273a3400"
+SHARED_SHA256 = "9e0c25e81e308c41a7b761cab8199199791797b4142db6c575b56118db44fc3e"
 
 
 def test_shared_cases_file_is_unchanged() -> None:
@@ -43,8 +43,8 @@ def test_every_list_of_cases_is_run() -> None:
         "redirects",
     }
     assert len(CASES["match"]) == 31
-    assert len(CASES["invalid_files"]) == 30
-    assert len(CASES["valid_files"]) == 3
+    assert len(CASES["invalid_files"]) == 77
+    assert len(CASES["valid_files"]) == 8
     assert len(CASES["redirects"]) == 3
     # No file is expected to be both refused and accepted.
     assert not {case["scope"] for case in CASES["invalid_files"]} & {
@@ -74,10 +74,15 @@ def test_valid_file_loads(case: dict[str, Any]) -> None:
 
 def test_what_the_valid_files_mean() -> None:
     by_reason = {case["why"]: parse_scope(case["scope"]) for case in CASES["valid_files"]}
+    assert len(by_reason) == 8
     # None of them is odd enough for this tool to warn about.
-    assert [scope.warnings for scope in by_reason.values()] == [(), (), ()]
+    assert {scope.warnings for scope in by_reason.values()} == {()}
+
     limit = by_reason["fractional rate is allowed"].programmes[0].request.rate_limit
     assert (limit.requests_per_second, limit.concurrency) == (0.5, 1)
+    limit = by_reason["fractional rate with integer concurrency"].programmes[0].request.rate_limit
+    assert (limit.requests_per_second, limit.concurrency) == (2.5, 4)
+
     single = by_reason["single IP address"]
     assert single.check("198.51.100.7").in_scope
     assert not single.check("198.51.100.8").in_scope
@@ -87,6 +92,18 @@ def test_what_the_valid_files_mean() -> None:
     assert range_.check("[2001:db8:ffff::1]:443").in_scope
     assert not range_.check("2001:db9::1").in_scope
     assert range_.seed_hosts() == []
+
+    (plain,) = by_reason["unquoted name and entries that are plain words"].programmes
+    assert plain.name == "example-programme"
+    assert [str(pattern) for pattern in plain.include] == ["example.com", "api.example.org"]
+    assert [str(pattern) for pattern in plain.exclude] == ["status.example.com"]
+
+    tabbed = by_reason["tab inside a header value"].programmes[0].request
+    assert tabbed.headers == (("X-Research", "a\tb"),)
+    punctuated = by_reason["punctuation in a header value and a user agent"].programmes[0].request
+    assert punctuated.user_agent == "tool/1.0 (+https://example.org/contact; research)"
+    assert punctuated.headers == (("X-Research", "handle_01; team=red, id=7"),)
+    assert by_reason["name with spaces inside"].programmes[0].name == "Example programme 2026"
 
 
 @pytest.mark.parametrize("case", CASES["redirects"], ids=lambda case: case["to"])
@@ -106,7 +123,6 @@ def test_conformance_scope_settings() -> None:
     assert alpha.request.headers == (("X-Research", "tester"),)
     assert alpha.request.rate_limit.requests_per_second == 1
     assert alpha.request.rate_limit.concurrency == 2
-    assert alpha.request.unsendable == ()
     assert beta.request.user_agent is None
     assert beta.request.headers == ()
     assert beta.request.rate_limit.requests_per_second == 2
@@ -130,10 +146,36 @@ def test_the_refused_headers_are_exactly_those_the_reference_names() -> None:
     assert spoofing == SPOOFING_HEADERS
     assert owned == CLIENT_OWNED_HEADERS
     assert len(spoofing) == 11
-    assert owned == {"host", "content-length", "transfer-encoding", "connection"}
+    assert len(owned) == 11
+    assert not spoofing & owned
 
 
-def test_the_reference_has_fifteen_rules() -> None:
-    assert rule(15).startswith("An IPv4-mapped IPv6 address")
+def test_the_reference_has_twenty_two_rules() -> None:
+    assert rule(16).startswith("A header value and the user agent hold printable ASCII")
+    assert rule(22).startswith("A programme name has 1 to 100 printable characters")
     text = REFERENCE.read_text(encoding="utf-8")
-    assert re.search(r"^16\. ", text, re.M) is None
+    assert re.search(r"^23\. ", text, re.M) is None
+
+
+def test_the_examples_in_rule_19_are_refused_without_quotes_and_taken_with_them() -> None:
+    tick = chr(96)
+    examples = re.findall(f"{tick}([^{tick}]+){tick}", rule(19).split("Examples:")[1])
+    assert examples == [
+        "yes",
+        "no",
+        "on",
+        "off",
+        "true",
+        "null",
+        "~",
+        "010",
+        "1e3",
+        "1:30",
+        "2026-01-01",
+    ]
+    for example in examples:
+        bare = f"version: 1\nprogrammes:\n  - name: {example}\n    include: ['example.com']\n"
+        with pytest.raises(ScopeError, match="put it in quotes"):
+            parse_scope(bare)
+        quoted = bare.replace(f"name: {example}", f"name: '{example}'")
+        assert parse_scope(quoted).programmes[0].name == example

@@ -100,10 +100,10 @@ scopemap run --scope examples/scope.yaml --fixtures examples/fixtures --virtual-
 ## Scope file reference
 
 The format is shared with the JavaScript analyzer and fixed by
-[docs/scope-file.md](docs/scope-file.md), which is the reference. The two tools are meant
-to accept and refuse the same files. The shared cases in
+[docs/scope-file.md](docs/scope-file.md), which is the reference: 22 rules, written so
+that a file means the same thing to both tools. The shared cases in
 [tests/scope-cases.json](tests/scope-cases.json) are part of this test suite, which runs
-all of them. In short:
+all four lists of them. In short:
 
 ```yaml
 version: 1
@@ -125,76 +125,98 @@ programmes:
         concurrency: 4                 # in-flight requests for this programme; default 4
 ```
 
-How a host is matched:
+### How a host is matched
 
-1. Hosts are compared case-insensitively in their ASCII (IDNA) form, without port and
-   without a trailing dot.
-2. `*.example.com` matches `a.example.com` and `a.b.example.com`, not `example.com`. The
-   wildcard is only allowed as the whole leftmost label.
-3. A host is in scope when an include entry of a programme matches and no exclude entry
-   of that programme does. Programmes are tried in file order and the first that matches
-   owns the host: its user agent, headers and rate limit apply.
-4. An IP literal is in scope only when an include entry lists it or a CIDR entry
-   contains it. A host name never matches a CIDR entry: names are not resolved to decide
-   scope.
-5. Everything else is out of scope: recorded as seen, not touched.
-6. Every redirect hop is checked before it is followed. A hop out of scope is recorded
-   and not requested.
+- Hosts are compared case-insensitively in their ASCII (IDNA) form, without port and
+  without a trailing dot (rule 1).
+- `*.example.com` matches `a.example.com` and `a.b.example.com`, not `example.com`. The
+  wildcard is only allowed as the whole leftmost label (rule 2).
+- A host is in scope when an include entry of a programme matches and no exclude entry
+  of that programme does. Programmes are tried in file order and the first that matches
+  owns the host: its user agent, headers and rate limit apply (rule 3).
+- An IP literal is in scope only when an include entry lists it or a CIDR entry contains
+  it. A host name never matches a CIDR entry: names are not resolved to decide scope
+  (rule 4).
+- An IPv4-mapped IPv6 address such as `::ffff:192.0.2.1` is matched as its IPv4 address,
+  and the tool requests the IPv4 form (rule 15).
+- Everything else is out of scope: recorded as seen, not touched (rule 5).
+- Every redirect hop is checked before it is followed. A hop out of scope is recorded
+  and not requested (rule 6).
 
-What stops a file from loading:
+### What a file may hold
 
-7. A header that spoofs origin or identity: `X-Forwarded-For`, `X-Forwarded-Host`,
-   `X-Real-IP`, `X-Originating-IP`, `X-Client-IP`, `X-Remote-IP`, `X-Remote-Addr`,
-   `Forwarded`, `True-Client-IP`, `CF-Connecting-IP`, `Via`.
-8. An unknown key at any level, so that a typo cannot change scope. A missing or
-   unsupported `version`, an empty `programmes` list, a programme without a name or with
-   an empty `include`.
-9. An entry in `include` or `exclude` that is not a bare host, a wildcard, an IP address
-   or a CIDR range: anything with a scheme, a port, a path, credentials or whitespace.
-10. A CIDR range that is not written with its network address, such as `192.0.2.1/28`.
-11. An `include` or `exclude` that is not a list of strings, and a key with no value
-    (`exclude:` on its own; write `[]` for none).
-12. A key written twice in one mapping, and two programmes with the same name.
-13. A header name that is not a valid HTTP token, a header value that is not a string,
-    and the headers the HTTP client owns: `Host`, `Content-Length`, `Transfer-Encoding`,
-    `Connection`. A `Host` header would send a request somewhere other than the host that
-    was checked.
-14. A `requests_per_second` that is not a positive number (it may be fractional) and a
-    `concurrency` that is not a positive whole number.
+- Unknown keys are an error at every level, so that a typo cannot change scope. So are
+  a missing or unsupported `version`, an empty `programmes` list, and a programme without
+  a name or with an empty `include` (rule 8). A key is given once in a mapping (rule 12).
+- A programme name has 1 to 100 printable characters once the white space around it is
+  removed. Two names that are equal after that are duplicates (rules 12 and 22).
+- `include` and `exclude` are lists of strings. `exclude:` with nothing after it is an
+  error; write `[]` for none (rule 11).
+- An entry is a bare host, a wildcard, an IP address or a CIDR range, in its plain
+  form. Refused: a scheme, a port, a path, credentials or whitespace (rule 9); a range
+  that is not written with its network address, such as `192.0.2.1/28` (rule 10); an
+  IPv4-mapped IPv6 address or range, square brackets around an address, a netmask after
+  the slash (`/255.255.255.0`) and `*.` in front of an IP address (rule 18).
+- Header names are HTTP tokens, and two names that differ only in case are duplicates
+  (rules 13 and 17).
+- Headers that spoof origin or identity are refused: `X-Forwarded-For`,
+  `X-Forwarded-Host`, `X-Real-IP`, `X-Originating-IP`, `X-Client-IP`, `X-Remote-IP`,
+  `X-Remote-Addr`, `Forwarded`, `True-Client-IP`, `CF-Connecting-IP`, `Via` (rule 7).
+- Headers that the HTTP client owns, or that change how the connection behaves, are
+  refused: `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`, `Keep-Alive`,
+  `Upgrade`, `TE`, `Trailer`, `Expect`, `Proxy-Authorization`, `Proxy-Connection` (rule 13).
+  A `Host` header would send a request somewhere other than the host that was checked.
+- A header value and the user agent hold printable ASCII characters and tabs only. They
+  are not empty and do not begin or end with a space or a tab (rule 16). A line break in
+  a value would be a second header, and it cannot get in.
+- `requests_per_second` is a positive number and may be fractional. `concurrency` is a
+  positive whole number (rule 14).
+- The file is UTF-8 and at most 1 MiB (rule 22).
 
-And one more rule about matching:
+### How values are written
 
-15. An IPv4-mapped IPv6 address such as `::ffff:192.0.2.1` is matched as its IPv4
-    address. An entry written that way is read as an IPv4 entry, and the tool requests
-    the IPv4 form.
+YAML versions disagree about what some unquoted words mean, and the reference does not
+let a file depend on that.
 
-Some files that the reference accepts deserve a second look. They load, and `check` and
-`run` print a warning:
+- Where the format expects a string (a name, an entry, a header name or value, the user
+  agent), put it in quotes, or write a plain word that every YAML version reads as a
+  string, such as `example.com`. Unquoted `yes`, `no`, `on`, `off`, `true`, `null`, `~`,
+  `010`, `1e3`, `1:30` and `2026-01-01` are errors, because YAML 1.1 or YAML 1.2 reads
+  them as a boolean, a null, a number or a date (rule 19).
+- Numbers are written plainly and never quoted: `version: 1`, `requests_per_second: 2`
+  or `0.5`, `concurrency: 4`. A sign, an exponent, a leading zero, an underscore,
+  hexadecimal, octal or sexagesimal notation, `.inf` and `.nan` are errors, and so are
+  `1.0` for the version and `3.0` for the concurrency (rule 20).
+- Anchors, aliases, tags, merge keys and a second YAML document are errors. So is a
+  `request`, `headers` or `rate_limit` key with nothing after it (rule 21).
 
-- a wildcard over a whole top-level domain (`*.com`);
-- a header value or user agent with a control character other than a tab in it, a line
-  break for instance. It cannot be written into a request, so no HTTP request is made to
-  the hosts of that programme: the plan says so, and each probe is recorded as failed
-  with the name of the setting;
-- a header value or user agent that is not ASCII: it is sent as UTF-8;
-- one header given twice in different case (`X-Team` and `x-team`): the last one is used;
-- a header that acts on the connection more than on the request (`Keep-Alive`,
-  `Upgrade`, `TE`, `Trailer`, `Expect`, `Proxy-Authorization`, `Proxy-Connection`): it is
-  sent as written;
-- an IPv6 range that contains the IPv4-mapped block, `::/0` for instance: mapped
-  addresses are IPv4 addresses, and such a range does not cover them;
-- a programme name with a control character or another character that does not print:
-  the name is a label for output, and it is used in a form that is safe to print.
+When a file is refused, `check` and `run` list every problem they found and exit with
+status 2. A message names a header and never repeats its value.
 
-Where the reference says nothing, the reader keeps to the plain meaning of its words. A
-name or a user agent that is empty, made only of whitespace or not a string is refused.
-So are a rate of infinity, a wildcard in front of an IP address, an address in square
-brackets, a netmask after the slash (`192.0.2.0/255.255.255.240`), a file larger than
-1 MiB and a file that is not UTF-8.
+### What loads with a warning
 
-The file is read by PyYAML, which follows YAML 1.1. Write names, entries and header
-values in quotes: an unquoted `yes`, `no`, `on` or `off` is a boolean there, not a string,
-and the file is refused.
+- A wildcard over a whole top-level domain (`*.com`).
+- An IPv6 range that contains the IPv4-mapped block, `::/0` for instance: mapped
+  addresses are IPv4 addresses, and such a range does not cover them.
+
+### Where the reference says nothing
+
+The reference does not say what a host name is. This reader refuses an entry that
+cannot name a host: an empty label (`a..example.com`), a label longer than 63 characters
+or a name longer than 253, a label that begins or ends with a hyphen, a character that
+no host name has, a name that ends in a number without being an IPv4 address (`127.1`,
+`0x7f.0.0.1`, `example.123`) and an IPv6 zone (`fe80::1%eth0`). A mistyped exclusion
+would otherwise load and exclude nothing. It also refuses a `requests_per_second` or a
+`concurrency` with so many digits that it is no longer a number a computer can hold,
+which would be no limit at all.
+
+It refuses a file that holds one of the three characters that end a line in YAML 1.1
+and not in YAML 1.2 (U+0085, U+2028, U+2029). After a `#` such a character decides
+whether the rest of the line is still a comment, so the file would list one more entry
+for one reader than for the other.
+
+An entry written in capitals, with a trailing dot or in its Unicode form
+(`bücher.example`) is accepted and compared in its ASCII form, as rule 1 says of hosts.
 
 Address ranges decide scope and nothing else: the tool never sweeps a range. A single
 address listed in `include` is mapped in active mode like a listed host name.

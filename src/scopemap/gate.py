@@ -141,7 +141,7 @@ def _failure(exc: BaseException) -> tuple[str, str]:
     if isinstance(exc, httpx.LocalProtocolError):
         # Raised on this side while writing the request. Its text can quote a
         # request header, and header values are never kept.
-        return "protocol", "the request could not be written as the scope file asks"
+        return "protocol", "the request could not be written"
     detail = str(exc) or type(exc).__name__
     if isinstance(exc, httpx.TimeoutException | TimeoutError):
         return "timeout", type(exc).__name__
@@ -226,15 +226,6 @@ class Gate:
             raise OutOfScopeError(host)
         if target.userinfo:
             raise ValueError("a URL with credentials is never requested")
-        if programme.request.unsendable:
-            # The scope file sets something for this programme that cannot be
-            # put on the wire. Its hosts are not contacted without it.
-            names = ", ".join(programme.request.unsendable)
-            raise FetchError(
-                "protocol",
-                f"programme {programme.name}: {names} cannot be sent as written, "
-                "so no request is made",
-            )
 
         state = self._hosts.setdefault(host, _HostState())
         backoff = self._settings.backoff

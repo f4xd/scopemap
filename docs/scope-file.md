@@ -39,9 +39,17 @@ programmes:
 10. A CIDR range must be written with its network address: `192.0.2.0/28` is valid, `192.0.2.1/28` (host bits set) is an error.
 11. `include` and `exclude` must be lists of strings. A key with no value (`exclude:` on its own) is an error.
 12. Duplicate keys in a mapping and duplicate programme names are errors.
-13. Header names must be valid HTTP tokens and header values must be strings. Headers the HTTP client owns are refused: `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`.
+13. Header names must be valid HTTP tokens and header values must be strings. Headers that the HTTP client owns, or that change how the connection behaves, are refused: `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`, `Keep-Alive`, `Upgrade`, `TE`, `Trailer`, `Expect`, `Proxy-Authorization`, `Proxy-Connection`.
 14. `requests_per_second` is a positive number and may be fractional. `concurrency` is a positive integer; a fractional value is an error.
 15. An IPv4-mapped IPv6 address (`::ffff:192.0.2.1`) is matched as its IPv4 address.
+
+16. A header value and the user agent hold printable ASCII characters and tabs only (0x20 to 0x7E, and 0x09), and are not empty and do not begin or end with a space or tab. A line break, any other control character or a non-ASCII character is an error, so a value can never add a second header.
+17. Two header names in one programme that differ only in case are duplicates, and an error.
+18. An include or exclude entry is written in its plain form. An IPv4-mapped IPv6 address or range (`::ffff:192.0.2.1`), square brackets around an address, a netmask after the slash (`/255.255.255.0`) and `*.` in front of an IP address are errors.
+19. A value where the format expects a string (a name, an entry, a header name or value, the user agent) is either quoted, or an unquoted word that every YAML version reads as a string. An unquoted value that YAML 1.1 or YAML 1.2 would read as a boolean, a null, a number or a date is an error; quote it. Examples: `yes`, `no`, `on`, `off`, `true`, `null`, `~`, `010`, `1e3`, `1:30`, `2026-01-01`.
+20. Numbers are written plainly and never quoted. `version` is `1`. `requests_per_second` is decimal digits with an optional fraction (`2`, `0.5`). `concurrency` is decimal digits (`4`). A sign, an exponent, a leading zero, an underscore, hexadecimal, octal or sexagesimal notation, `.inf` and `.nan` are errors, and so are `1.0` for the version and `3.0` for the concurrency.
+21. Anchors, aliases, tags, merge keys and more than one YAML document are errors. A `request`, `headers` or `rate_limit` key with no value is an error.
+22. A programme name has 1 to 100 printable characters after surrounding whitespace is removed, and names that are equal after that are duplicates. The file is UTF-8 and at most 1 MiB.
 
 ## Shared conformance cases
 

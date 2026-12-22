@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+import json
 from pathlib import Path
 
 import pytest
@@ -17,7 +18,6 @@ from scopemap.hostnames import (
 )
 from scopemap.scope import (
     CLIENT_OWNED_HEADERS,
-    CONNECTION_HEADERS,
     SPOOFING_HEADERS,
     ScopeError,
     load_scope,
@@ -109,17 +109,46 @@ programmes:
     assert len(found) == 5
 
 
-@pytest.mark.parametrize("version", ['"1"', "true", "null", "[1]", "0", "2", "1.5", "-1", ".inf"])
-def test_version_must_be_one(version: str) -> None:
+@pytest.mark.parametrize(
+    "version",
+    [
+        '"1"',
+        "'1'",
+        "true",
+        "null",
+        "~",
+        "[1]",
+        "{}",
+        "0",
+        "2",
+        "1.5",
+        "-1",
+        ".inf",
+        "1.0",
+        "+1",
+        "01",
+        "0x1",
+        "0o1",
+        "1e0",
+        "1_",
+        "1:0",
+        "one",
+        "|-\n  1",
+    ],
+)
+def test_version_must_be_a_bare_one(version: str) -> None:
     text = f"version: {version}\nprogrammes:\n  - name: a\n    include: ['example.com']\n"
-    assert any("version" in problem for problem in problems_of(text))
+    (problem,) = problems_of(text)
+    assert "unsupported version" in problem
+    assert "written as a bare 1" in problem
 
 
-def test_version_one_written_with_a_decimal_point_is_still_one() -> None:
-    # A YAML reader without separate integers cannot tell 1 from 1.0, so
-    # neither tool can refuse it.
-    text = "version: 1.0\nprogrammes:\n  - name: a\n    include: ['example.com']\n"
-    assert parse_scope(text).check("example.com").in_scope
+def test_version_with_a_comment_or_as_a_quoted_key() -> None:
+    for text in (
+        "version: 1 # the only one there is\nprogrammes:\n  - name: a\n    include: ['x.test']\n",
+        '{"version": 1, "programmes": [{"name": "a", "include": ["x.test"]}]}',
+    ):
+        assert parse_scope(text).check("x.test").in_scope
 
 
 def test_duplicate_keys_are_refused() -> None:
@@ -131,7 +160,7 @@ programmes:
     exclude: ["status.example.com"]
     exclude: []
 """
-    assert "duplicate key 'exclude'" in problems_of(text)[0]
+    assert problems_of(text) == ["line 7: key 'exclude' is already given on line 6"]
 
 
 def test_duplicate_programme_names_are_refused() -> None:
@@ -198,6 +227,12 @@ def test_wrong_shapes_are_refused(block: str) -> None:
         "exam\tple.com",
         "192.0.2.1/28",
         "::ffff:192.0.2.1/124",
+        "::ffff:192.0.2.1",
+        "::FFFF:C000:201",
+        "0:0:0:0:0:ffff:c000:201",
+        "::ffff:192.0.2.0/124",
+        "::ffff:0:0/96",
+        "*.2001:db8::1",
         "192.0.2.0/255.255.255.240",
         "192.0.2.0/0.0.0.15",
         "192.0.2.0/",
@@ -205,6 +240,13 @@ def test_wrong_shapes_are_refused(block: str) -> None:
         "192.0.2.0/+28",
         "/28",
         "example.com/",
+        # What the README lists as entries that cannot name a host.
+        "a-.example.com",
+        "exa!mple.com",
+        "example.123",
+        "fe80::1%eth0",
+        "a" * 64 + ".example.com",
+        ".".join(["a" * 60] * 5),
     ],
 )
 def test_bad_patterns(pattern: str) -> None:
@@ -222,9 +264,10 @@ def test_pattern_kinds_and_text() -> None:
     assert str(parse_pattern("2001:db8::/32")) == "2001:db8::/32"
     assert str(parse_pattern("2001:DB8::1")) == "2001:db8::1"
     assert str(parse_pattern("b\xfccher.example")) == "xn--bcher-kva.example"
-    assert parse_pattern("::ffff:192.0.2.7").kind == "ip"
-    assert str(parse_pattern("::ffff:192.0.2.7")) == "192.0.2.7"
-    assert str(parse_pattern("::ffff:192.0.2.0/124")) == "192.0.2.0/28"
+    # Carrying an IPv4 address in an IPv6 one in any other way than the mapped
+    # form is an IPv6 address like every other.
+    assert str(parse_pattern("::192.0.2.7")) == "::c000:207"
+    assert str(parse_pattern("64:ff9b::192.0.2.7")) == "64:ff9b::c000:207"
 
 
 def test_ipv6_and_idn_matching() -> None:
@@ -252,7 +295,7 @@ def test_an_ipv4_mapped_address_is_its_ipv4_address() -> None:
 version: 1
 programmes:
   - name: mapped
-    include: ["192.0.2.0/24", "::ffff:198.51.100.7", "::ffff:203.0.113.0/124", "2001:db8::/32"]
+    include: ["192.0.2.0/24", "198.51.100.7", "2001:db8::/32"]
     exclude: ["192.0.2.66"]
 """
     )
@@ -261,21 +304,38 @@ programmes:
         decision = scope.check(spelling)
         assert decision.in_scope, spelling
         assert decision.host == "192.0.2.9"
+    assert scope.check("::ffff:198.51.100.7").in_scope
     assert not scope.check("::ffff:192.0.3.9").in_scope
     # An exclusion of the IPv4 address covers its mapped spelling too.
     assert scope.check("::ffff:192.0.2.66").reason == "excluded"
-    # Entries written in the mapped form are IPv4 entries.
-    patterns = [str(pattern) for pattern in scope.programmes[0].include]
-    assert patterns == ["192.0.2.0/24", "198.51.100.7", "203.0.113.0/28", "2001:db8::/32"]
-    assert scope.check("198.51.100.7").in_scope
-    assert scope.check("203.0.113.15").in_scope
-    assert not scope.check("203.0.113.16").in_scope
-    assert scope.seed_hosts() == ["198.51.100.7"]
     assert scope.warnings == ()
     # Other ways of carrying an IPv4 address in an IPv6 one are left alone.
     assert not scope.check("::192.0.2.9").in_scope
     assert not scope.check("64:ff9b::192.0.2.9").in_scope
     assert not scope.check("2002:c000:209::1").in_scope
+
+
+@pytest.mark.parametrize(
+    ("entry", "hint"),
+    [
+        ("::ffff:192.0.2.1", "write the IPv4 address, 192.0.2.1"),
+        ("::FFFF:C000:201", "write the IPv4 address, 192.0.2.1"),
+        ("::ffff:192.0.2.0/124", "write the IPv4 range, 192.0.2.0/28"),
+        ("::ffff:0:0/96", "write the IPv4 range, 0.0.0.0/0"),
+        ("[2001:db8::1]", "without square brackets"),
+        ("[192.0.2.1]", "without square brackets"),
+        ("192.0.2.0/255.255.255.240", "a CIDR range such as 192.0.2.0/28"),
+        ("2001:db8::/ffff:ffff::", "a CIDR range such as 192.0.2.0/28"),
+        ("*.192.0.2.1", "a wildcard cannot be put in front of an IP address"),
+        ("*.2001:db8::1", "a wildcard cannot be put in front of an IP address"),
+    ],
+)
+def test_an_entry_is_written_in_its_plain_form(entry: str, hint: str) -> None:
+    included = MINIMAL.replace('"example.com"', json.dumps(entry))
+    excluded = scope_with(f"    exclude: [{json.dumps(entry)}]\n")
+    for text in (included, excluded):
+        (problem,) = problems_of(text)
+        assert hint in problem
 
 
 def test_an_ipv6_range_wider_than_the_mapped_block_gets_a_warning() -> None:
@@ -286,10 +346,6 @@ def test_an_ipv6_range_wider_than_the_mapped_block_gets_a_warning() -> None:
     assert not scope.check("192.0.2.9").in_scope
     (warning,) = scope.warnings
     assert "'::/0' does not cover IPv4-mapped addresses" in warning
-    whole = parse_scope(MINIMAL.replace('"example.com"', '"::ffff:0:0/96"'))
-    assert str(whole.programmes[0].include[0]) == "0.0.0.0/0"
-    assert whole.check("192.0.2.9").in_scope
-    assert whole.warnings == ()
 
 
 def test_a_hostname_never_matches_an_address_entry() -> None:
@@ -347,6 +403,22 @@ def test_refused_headers_in_any_case(name: str) -> None:
         "{ 'X:A': 'x' }",
         "{ '': 'x' }",
         "{ 1: 'x' }",
+        "{ on: 'x' }",
+        "{ null: 'x' }",
+        "{ 2026-01-01: 'x' }",
+        "{ X-A: yes }",
+        "{ X-A: 7 }",
+        "{ X-A: ~ }",
+        "{ X-A: }",
+        "{ X-A: 2026-01-01 }",
+        "{ 'X-A': {} }",
+        "{ [X-A]: 'x' }",
+        "{ 'X-A': '' }",
+        "{ 'X-A': ' x' }",
+        "{ 'X-A': 'x ' }",
+        "{ 'X-A': 'caf\xe9' }",
+        '{ "X-A": "line\\nbreak" }',
+        "{ 'X-A': 'one', 'x-a': 'two' }",
     ],
 )
 def test_bad_headers(headers: str) -> None:
@@ -355,27 +427,114 @@ def test_bad_headers(headers: str) -> None:
 
 def test_headers_keep_their_order_and_case() -> None:
     scope = parse_scope(
-        scope_with("    request:\n      headers: { 'X-Research': 'me', 'X-Team': ' blue ' }\n")
-    )
-    assert scope.programmes[0].request.headers == (("X-Research", "me"), ("X-Team", "blue"))
-
-
-@pytest.mark.parametrize("value", ["0", "-1", "'2'", "true", ".inf", ".nan", "null", "[2]"])
-def test_bad_rates(value: str) -> None:
-    for key in ("requests_per_second", "concurrency"):
-        text = scope_with(f"    request:\n      rate_limit: {{ {key}: {value} }}\n")
-        assert problems_of(text)
-
-
-def test_fractional_rates_and_whole_concurrency() -> None:
-    scope = parse_scope(
         scope_with(
-            "    request:\n      rate_limit: { requests_per_second: 0.5, concurrency: 3.0 }\n"
+            "    request:\n"
+            "      headers: { 'X-Research': 'me', x-team: blue team, \"X-Tab\": \"a\\tb\" }\n"
         )
     )
-    limit = scope.programmes[0].request.rate_limit
-    assert (limit.requests_per_second, limit.concurrency) == (0.5, 3)
-    assert problems_of(scope_with("    request:\n      rate_limit: { concurrency: 2.5 }\n"))
+    assert scope.programmes[0].request.headers == (
+        ("X-Research", "me"),
+        ("x-team", "blue team"),
+        ("X-Tab", "a\tb"),
+    )
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "0",
+        "-1",
+        "'2'",
+        '"4"',
+        "true",
+        ".inf",
+        ".nan",
+        "null",
+        "~",
+        "[2]",
+        "{}",
+        "+2",
+        "1e1",
+        "010",
+        "00",
+        "0x4",
+        "0o7",
+        "0b1",
+        "1_0",
+        "1:30",
+        "2.",
+        ".5",
+        "0.0",
+        "00.5",
+        "1,5",
+        "two",
+        "|-\n          2",
+    ],
+)
+def test_bad_rates(value: str) -> None:
+    for key in ("requests_per_second", "concurrency"):
+        text = scope_with(f"    request:\n      rate_limit:\n        {key}: {value}\n")
+        (problem,) = problems_of(text)
+        assert f"rate_limit.{key}: must be a positive" in problem
+        assert "in plain digits" in problem
+
+
+@pytest.mark.parametrize(
+    ("written", "rate"),
+    [("2", 2.0), ("0.5", 0.5), ("2.50", 2.5), ("10", 10.0), ("0.001", 0.001), ("1000000", 1e6)],
+)
+def test_rates_in_plain_digits(written: str, rate: float) -> None:
+    text = scope_with(f"    request:\n      rate_limit: {{ requests_per_second: {written} }}\n")
+    limit = parse_scope(text).programmes[0].request.rate_limit
+    assert limit.requests_per_second == rate
+    assert isinstance(limit.requests_per_second, float)
+    assert limit.concurrency == 4
+
+
+@pytest.mark.parametrize("written", ["1", "3", "4", "100", "9" * 30])
+def test_concurrency_in_plain_digits(written: str) -> None:
+    text = scope_with(
+        f"    request:\n      rate_limit:\n        concurrency: {written} # in flight\n"
+    )
+    limit = parse_scope(text).programmes[0].request.rate_limit
+    assert limit.concurrency == int(written)
+    assert limit.requests_per_second == 2.0
+
+
+@pytest.mark.parametrize("written", ["3.0", "2.5", "0.5", "4.00"])
+def test_concurrency_is_never_written_with_a_fraction(written: str) -> None:
+    text = scope_with(f"    request:\n      rate_limit: {{ concurrency: {written} }}\n")
+    (problem,) = problems_of(text)
+    assert "must be a positive whole number in plain digits" in problem
+
+
+def test_numbers_too_large_to_be_numbers_are_refused() -> None:
+    # Digits that no float can hold come out as infinity: as a rate that would
+    # be no limit at all. The same line is drawn for the concurrency.
+    for key in ("requests_per_second", "concurrency"):
+        for digits in ("9" * 400, "9" * 5000):
+            (problem,) = problems_of(
+                scope_with(f"    request:\n      rate_limit: {{ {key}: {digits} }}\n")
+            )
+            assert f"rate_limit.{key}: must be a positive" in problem
+            assert len(problem) < 250
+        largest = "1" + "0" * 308
+        limit = (
+            parse_scope(scope_with(f"    request:\n      rate_limit: {{ {key}: {largest} }}\n"))
+            .programmes[0]
+            .request.rate_limit
+        )
+        assert float(getattr(limit, key)) == 1e308
+
+
+def test_many_programmes_are_checked_for_duplicates_in_one_pass() -> None:
+    lines = ["version: 1", "programmes:"]
+    for index in range(3_000):
+        lines += [f"  - name: p{index}", f"    include: [h{index}.example.com]"]
+    scope = parse_scope("\n".join(lines) + "\n")
+    assert len(scope.programmes) == 3_000
+    lines += ["  - name: p7", "    include: [again.example.com]"]
+    assert problems_of("\n".join(lines) + "\n") == ["programme name 'p7' is used more than once"]
 
 
 def test_whole_tld_wildcard_is_a_warning_not_an_error() -> None:
@@ -579,127 +738,463 @@ def test_the_list_of_local_networks_is_exactly_this() -> None:
     }
 
 
-# What the reference accepts is accepted, with a warning where it is odd -----------
+# Rules 16 to 22 of the reference: how a value may be written ---------------------
 
 
-@pytest.mark.parametrize("name", sorted(CONNECTION_HEADERS))
-def test_connection_headers_load_with_a_warning(name: str) -> None:
-    scope = parse_scope(scope_with(f"    request:\n      headers: {{ '{name.title()}': 'x' }}\n"))
-    assert scope.programmes[0].request.headers == ((name.title(), "x"),)
-    (warning,) = scope.warnings
-    assert f"header {name.title()!r} acts on the connection itself" in warning
+def header_with(value: str) -> str:
+    """A scope file whose one header has this value, written as a double-quoted string."""
+    return scope_with(f"    request:\n      headers: {{ 'X-Research': {json.dumps(value)} }}\n")
 
 
-def test_two_spellings_of_one_header_load_and_the_last_one_is_used() -> None:
-    scope = parse_scope(
+def agent_with(value: str) -> str:
+    return scope_with(f"    request:\n      user_agent: {json.dumps(value)}\n")
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "a",
+        "a b",
+        "a\tb",
+        "a  \t  b",
+        "!~",
+        "handle_01; team=red, id=7",
+        "tool/1.0 (+https://example.org/contact; research)",
+        "{[\"'#:,]}",
+        "x" * 500,
+    ],
+)
+def test_values_that_rule_16_allows(value: str) -> None:
+    assert parse_scope(header_with(value)).programmes[0].request.headers == (("X-Research", value),)
+    assert parse_scope(agent_with(value)).programmes[0].request.user_agent == value
+
+
+@pytest.mark.parametrize(
+    ("value", "reason"),
+    [
+        ("", "must not be empty"),
+        (" ", "must not begin or end with a space or a tab"),
+        ("\t", "must not begin or end with a space or a tab"),
+        (" a", "must not begin or end with a space or a tab"),
+        ("a ", "must not begin or end with a space or a tab"),
+        ("\ta", "must not begin or end with a space or a tab"),
+        ("a\t", "must not begin or end with a space or a tab"),
+        ("a\nb", "may only hold printable ASCII characters and tabs"),
+        ("a\r\nX-Injected: 1", "may only hold printable ASCII characters and tabs"),
+        ("a\x00b", "may only hold printable ASCII characters and tabs"),
+        ("a\x01b", "may only hold printable ASCII characters and tabs"),
+        ("a\x1fb", "may only hold printable ASCII characters and tabs"),
+        ("a\x7fb", "may only hold printable ASCII characters and tabs"),
+        ("a\x85b", "may only hold printable ASCII characters and tabs"),
+        ("a\xa0b", "may only hold printable ASCII characters and tabs"),
+        ("caf\xe9", "may only hold printable ASCII characters and tabs"),
+        ("\N{SNOWMAN}", "may only hold printable ASCII characters and tabs"),
+        ("a\nb ", "must not begin or end with a space or a tab"),
+    ],
+)
+def test_values_that_rule_16_refuses(value: str, reason: str) -> None:
+    (problem,) = problems_of(header_with(value))
+    assert problem.endswith(f"request.headers: the value of 'X-Research' {reason}")
+    (problem,) = problems_of(agent_with(value))
+    assert problem.endswith(f"request.user_agent: {reason}")
+
+
+def test_rule_16_character_by_character() -> None:
+    for code in [*range(0x300), 0x2028, 0x2029, 0xFEFF, 0x1F600]:
+        value = f"a{chr(code)}b"
+        allowed = code == 0x09 or 0x20 <= code <= 0x7E
+        for text in (header_with(value), agent_with(value)):
+            if allowed:
+                parse_scope(text)
+            else:
+                assert len(problems_of(text)) == 1, hex(code)
+
+
+def test_a_refused_value_is_never_repeated_in_the_message() -> None:
+    for text in (
+        header_with("placeholder-value\r\nX-Injected: 1"),
+        agent_with("placeholder-value\x07"),
+    ):
+        (problem,) = problems_of(text)
+        assert "placeholder-value" not in problem
+        assert "X-Injected" not in problem
+    # Nor is an unquoted value that YAML reads as something other than a string.
+    for block in (
+        "    request:\n      headers:\n        X-Research: 20261222\n",
+        "    request:\n      user_agent: 20261222\n",
+    ):
+        (problem,) = problems_of(scope_with(block))
+        assert "20261222" not in problem
+        assert "is not quoted, and YAML reads it as a number; put it in quotes" in problem
+
+
+def test_header_names_that_differ_only_in_case_are_duplicates() -> None:
+    (problem,) = problems_of(
         scope_with(
-            "    request:\n"
-            "      headers:\n"
-            "        { 'X-Team': 'one', 'X-Other': 'kept', 'x-team': 'two', 'X-TEAM': 'three' }\n"
+            "    request:\n      headers: { 'X-Team': 'a', 'X-Other': 'b', 'x-team': 'c' }\n"
         )
     )
-    assert scope.programmes[0].request.headers == (("X-Other", "kept"), ("X-TEAM", "three"))
-    assert len(scope.warnings) == 2
-    assert "header 'x-team' is also given as 'X-Team'; the last one is used" in scope.warnings[0]
-    assert "header 'X-TEAM' is also given as 'x-team'" in scope.warnings[1]
-
-
-def test_values_that_cannot_be_sent_load_and_are_marked() -> None:
-    scope = parse_scope(
-        scope_with(
-            "    request:\n"
-            '      user_agent: "agent\\abell"\n'
-            "      headers:\n"
-            '        X-Broken: "line\\r\\nX-Injected: 1"\n'
-            '        X-Nul: "a\\0b"\n'
-            '        X-Tab: "a\\tb"\n'
-            '        X-Accent: "caf\xe9"\n'
-            "        X-Fine: plain\n"
-        )
+    assert "header 'x-team' is also given as 'X-Team'" in problem
+    # The very same spelling twice is a key given twice.
+    (problem,) = problems_of(
+        scope_with("    request:\n      headers: { 'X-Team': 'a', \"X-Team\": 'c' }\n")
     )
-    request = scope.programmes[0].request
-    assert request.unsendable == ("user_agent", "X-Broken", "X-Nul")
-    assert [name for name, _ in request.headers] == [
-        "X-Broken",
-        "X-Nul",
-        "X-Tab",
-        "X-Accent",
-        "X-Fine",
+    assert "key 'X-Team' is already given" in problem
+
+
+NOT_STRINGS = {
+    "a boolean": [
+        "yes",
+        "Yes",
+        "YES",
+        "no",
+        "No",
+        "NO",
+        "on",
+        "On",
+        "ON",
+        "off",
+        "Off",
+        "OFF",
+        "true",
+        "True",
+        "TRUE",
+        "false",
+        "False",
+        "FALSE",
+        "y",
+        "Y",
+        "n",
+        "N",
+    ],
+    "a null": ["null", "Null", "NULL", "~"],
+    "a number": [
+        "0",
+        "7",
+        "123",
+        "-1",
+        "+1",
+        "010",
+        "08",
+        "0o17",
+        "0x1f",
+        "0b101",
+        "1_000",
+        "1.5",
+        ".5",
+        "5.",
+        "-0.5",
+        "1e3",
+        "1E3",
+        "1.5e-3",
+        "6.02e+23",
+        "1:30",
+        "1:30:00",
+        "190:20:30.15",
+        ".inf",
+        "-.inf",
+        ".Inf",
+        ".nan",
+        ".NaN",
+        "1:2:3:4:5:6:7:8",
+    ],
+    "a date": ["2026-01-01", "2026-1-1", "2026-01-01T10:20:30Z", "2026-01-01 10:20:30"],
+    "a sign of its own": ["=", "<<"],
+}
+
+
+@pytest.mark.parametrize(
+    ("word", "kind"), [(word, kind) for kind, words in NOT_STRINGS.items() for word in words]
+)
+def test_an_unquoted_word_that_yaml_does_not_read_as_a_string_is_refused(
+    word: str, kind: str
+) -> None:
+    named = f"version: 1\nprogrammes:\n  - name: {word}\n    include: ['example.com']\n"
+    listed = f"version: 1\nprogrammes:\n  - name: a\n    include:\n      - {word}\n"
+    excluded = scope_with(f"    exclude:\n      - {word}\n")
+    agent = scope_with(f"    request:\n      user_agent: {word}\n")
+    value = scope_with(f"    request:\n      headers:\n        X-Research: {word}\n")
+    name = scope_with(f"    request:\n      headers:\n        {word}: 'x'\n")
+    for text in (named, listed, excluded):
+        (problem,) = problems_of(text)
+        assert f"unquoted {word} is read by YAML as {kind}; put it in quotes" in problem
+    (problem,) = problems_of(name)
+    if word == "<<":
+        assert "a merge key (<<) is not allowed" in problem
+    else:
+        assert f"unquoted {word} is read by YAML as {kind}; put it in quotes" in problem
+    for text in (agent, value):
+        (problem,) = problems_of(text)
+        assert f"is not quoted, and YAML reads it as {kind}; put it in quotes" in problem
+    # In quotes it is the string it looks like.
+    quoted = f"version: 1\nprogrammes:\n  - name: '{word}'\n    include: ['example.com']\n"
+    assert parse_scope(quoted).programmes[0].name == word
+    request = (
+        parse_scope(
+            scope_with(
+                f"    request:\n      user_agent: '{word}'\n"
+                f'      headers:\n        X-Research: "{word}"\n'
+            )
+        )
+        .programmes[0]
+        .request
+    )
+    assert (request.user_agent, request.headers) == (word, (("X-Research", word),))
+
+
+@pytest.mark.parametrize(
+    "word",
+    [
+        "example-programme",
+        "v1",
+        "1.2.3",
+        "yess",
+        "nope",
+        "truthy",
+        "Nul",
+        "2026-Q1",
+        "0x",
+        "0b",
+        "0o",
+        "0o8",
+        "1e",
+        "e5",
+        "--",
+        ".",
+        "..",
+        "+",
+        "1-2",
+        "a b c",
+        "192.0.2.7",
+        "x=1",
+        "<",
+        "<<<",
+        "==",
+        "no-reply",
+        "on-call",
+        "y2k",
+        "NaN",
+        "inf",
+        "Infinity",
+        "1a",
+        "_1",
+        "12:60",
+        "1:2:x",
+        "2001:db8::1",
+        "2026-01",
+        "caf\xe9",
+    ],
+)
+def test_a_plain_word_needs_no_quotes(word: str) -> None:
+    text = f"version: 1\nprogrammes:\n  - name: {word}\n    include: ['example.com']\n"
+    assert parse_scope(text).programmes[0].name == word
+
+
+def test_plain_words_need_no_quotes_anywhere() -> None:
+    scope = parse_scope(
+        "version: 1\n"
+        "programmes:\n"
+        "  - name: example-programme\n"
+        "    include: [example.com, api.example.org, 192.0.2.7, 192.0.2.0/28]\n"
+        "    exclude:\n"
+        "      - status.example.com\n"
+        "      - 2001:db8::/64\n"
+        "      - 2001:db8:1::1\n"
+        "    request:\n"
+        "      user_agent: tool/1.0 (+contact)\n"
+        "      headers:\n"
+        "        X-Research: handle 01\n"
+        "      rate_limit: { requests_per_second: 2, concurrency: 4 }\n"
+    )
+    (programme,) = scope.programmes
+    assert [str(pattern) for pattern in programme.include] == [
+        "example.com",
+        "api.example.org",
+        "192.0.2.7",
+        "192.0.2.0/28",
     ]
-    assert dict(request.headers)["X-Broken"] == "line\r\nX-Injected: 1"
-    joined = "\n".join(scope.warnings)
-    assert "user_agent: it contains a control character and cannot be sent" in joined
-    assert "the value of 'X-Broken' contains a control character and cannot be sent" in joined
-    assert "the value of 'X-Nul' contains a control character" in joined
-    assert "the value of 'X-Accent' is not ASCII and is sent as UTF-8" in joined
-    assert "X-Tab" not in joined
-    assert "X-Fine" not in joined
-    assert len(scope.warnings) == 4
-    # A warning names the setting and never repeats a header value.
-    assert "X-Injected" not in joined
-    assert "X-Injected" not in repr(scope.describe())
+    assert [str(pattern) for pattern in programme.exclude] == [
+        "status.example.com",
+        "2001:db8::/64",
+        "2001:db8:1::1",
+    ]
+    assert programme.request.user_agent == "tool/1.0 (+contact)"
+    assert programme.request.headers == (("X-Research", "handle 01"),)
 
 
-def test_a_programme_name_with_a_control_character_loads_with_a_warning() -> None:
+def test_block_scalars_are_strings_and_never_numbers() -> None:
     scope = parse_scope(
-        'version: 1\nprogrammes:\n  - name: "bell\\a\\e[2Jname"\n    include: ["example.com"]\n'
+        "version: 1\nprogrammes:\n  - name: |-\n      123\n    include:\n      - >-\n"
+        "        example.com\n"
     )
-    # The name is a label for output, so it is kept in a form that is safe to print.
-    assert scope.programmes[0].name == "bell [2Jname"
-    assert scope.check("example.com").programme_name == "bell [2Jname"
-    assert scope.describe()["programmes"][0]["name"] == "bell [2Jname"
-    (warning,) = scope.warnings
-    assert "'name' contains a character that does not print" in warning
-    assert "it is used as 'bell [2Jname'" in warning
-    assert "\x07" not in warning
-    assert "\x1b" not in warning
+    assert scope.programmes[0].name == "123"
+    assert scope.check("example.com").in_scope
+    (problem,) = problems_of(
+        scope_with("    request:\n      rate_limit:\n        concurrency: |-\n          4\n")
+    )
+    assert "must be a positive whole number in plain digits" in problem
 
 
-def test_names_are_compared_as_they_are_written() -> None:
-    # Two names that differ only in a character that does not print are two
-    # names, as the reference has it. They end up with the same label.
-    scope = parse_scope(
-        'version: 1\nprogrammes:\n  - name: "a\\ab"\n    include: ["example.com"]\n'
-        '  - name: "a b"\n    include: ["example.org"]\n'
-    )
-    assert [programme.name for programme in scope.programmes] == ["a b", "a b"]
-    assert scope.check("example.org").in_scope
-    assert len(scope.warnings) == 1
-    # The same name twice is refused, whatever else is wrong with the file.
-    problems = problems_of(
-        'version: 1\nprogrammes:\n  - name: "a\\ab"\n    include: ["example.com"]\n'
-        '  - name: "a\\ab"\n    include: []\n'
-    )
-    assert any("is used more than once" in problem for problem in problems)
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (MINIMAL.replace("include: [", "include: &hosts ["), "an anchor (&hosts) is not allowed"),
+        (
+            "version: 1\nprogrammes:\n  - name: a\n    include: &hosts ['example.com']\n"
+            "  - name: b\n    include: *hosts\n",
+            "line 6: an alias (*hosts) is not allowed",
+        ),
+        (
+            MINIMAL.replace("name: demo", "name: !!str demo"),
+            "line 4: a tag (tag:yaml.org,2002:str) is not allowed",
+        ),
+        (MINIMAL.replace("name: demo", "name: !label demo"), "a tag (!label) is not allowed"),
+        (MINIMAL.replace("name: demo", "name: ! demo"), "a tag (!) is not allowed"),
+        (MINIMAL.replace("include: [", "include: !!seq ["), "a tag (tag:yaml.org,2002:seq)"),
+        (MINIMAL.replace("  - name", "  - !!map\n    name"), "a tag (tag:yaml.org,2002:map)"),
+        (MINIMAL + "---\nversion: 1\n", "the file holds 2 YAML documents; only one is allowed"),
+        (
+            "version: 1\nprogrammes:\n  - name: a\n    include: ['example.com']\n"
+            "    <<: { exclude: ['status.example.com'] }\n",
+            "line 5: a merge key (<<) is not allowed",
+        ),
+        (
+            "version: 1\nprogrammes:\n  - name: a\n    include: ['example.com']\n"
+            "    ? [a, b]\n    : c\n",
+            "line 5: a key must be one word or one quoted string",
+        ),
+    ],
+)
+def test_yaml_that_the_reference_does_not_allow(text: str, expected: str) -> None:
+    assert any(expected in problem for problem in problems_of(text))
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        "    request:\n",
+        "    request: ~\n",
+        "    request: null\n",
+        "    request:\n      headers:\n",
+        "    request:\n      rate_limit:\n",
+        "    request:\n      user_agent:\n",
+        "    request:\n      rate_limit:\n        concurrency:\n",
+    ],
+)
+def test_a_key_with_no_value_is_an_error(block: str) -> None:
+    assert len(problems_of(scope_with(block))) == 1
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        "    request: {}\n",
+        "    request:\n      headers: {}\n",
+        "    request:\n      rate_limit: {}\n",
+        "    exclude: []\n",
+    ],
+)
+def test_an_empty_block_is_not_a_missing_value(block: str) -> None:
+    (programme,) = parse_scope(scope_with(block)).programmes
+    assert programme.exclude == ()
+    assert programme.request.headers == ()
+    assert programme.request.rate_limit.concurrency == 4
+
+
+def named(name: str) -> str:
+    """A scope file whose one programme has this name, written as a double-quoted string."""
+    return f"version: 1\nprogrammes:\n  - name: {json.dumps(name)}\n    include: ['x.test']\n"
+
+
+@pytest.mark.parametrize(
+    ("written", "name"),
+    [
+        ("a", "a"),
+        ("  padded  ", "padded"),
+        ("\ta\n", "a"),
+        ("\xa0a\xa0", "a"),
+        ("\N{ZERO WIDTH NO-BREAK SPACE}a", "a"),
+        ("\N{IDEOGRAPHIC SPACE}a\N{EM SPACE}", "a"),
+        ("Example programme 2026", "Example programme 2026"),
+        ("two  spaces", "two  spaces"),
+        ("caf\xe9 \N{GREEK SMALL LETTER ALPHA}", "caf\xe9 \N{GREEK SMALL LETTER ALPHA}"),
+        ("a" * 100, "a" * 100),
+        (" " + "a" * 100 + " ", "a" * 100),
+    ],
+)
+def test_programme_names_that_rule_22_allows(written: str, name: str) -> None:
+    scope = parse_scope(named(written))
+    assert scope.programmes[0].name == name
+    assert scope.check("x.test").programme_name == name
+    assert scope.warnings == ()
+
+
+@pytest.mark.parametrize(
+    ("written", "reason"),
+    [
+        ("", "'name' is missing or empty"),
+        ("   ", "'name' is missing or empty"),
+        ("\t\n", "'name' is missing or empty"),
+        ("\xa0", "'name' is missing or empty"),
+        ("a" * 101, "'name' is longer than 100 characters"),
+        ("a\x07b", "'name' contains a character that does not print"),
+        ("a\tb", "'name' contains a character that does not print"),
+        ("a\nb", "'name' contains a character that does not print"),
+        ("a\x7fb", "'name' contains a character that does not print"),
+        ("a\x85b", "'name' contains a character that does not print"),
+        ("a\xa0b", "'name' contains a character that does not print"),
+        ("\x1fa", "'name' contains a character that does not print"),
+        ("a\N{ZERO WIDTH SPACE}b", "'name' contains a character that does not print"),
+        ("a\N{RIGHT-TO-LEFT OVERRIDE}b", "'name' contains a character that does not print"),
+    ],
+)
+def test_programme_names_that_rule_22_refuses(written: str, reason: str) -> None:
+    assert problems_of(named(written)) == [f"programmes[0]: {reason}"]
+
+
+@pytest.mark.parametrize("name", ["", "~", "[a]", "{}", "7", "yes"])
+def test_a_name_that_is_no_string_is_no_name(name: str) -> None:
+    text = f"version: 1\nprogrammes:\n  - name: {name}\n    include: ['example.com']\n"
+    assert len(problems_of(text)) == 1
+    without = "version: 1\nprogrammes:\n  - include: ['example.com']\n"
+    assert problems_of(without) == ["programmes[0]: 'name' is missing or empty"]
+
+
+def test_names_that_are_equal_after_trimming_are_duplicates() -> None:
+    def two(first: str, second: str) -> str:
+        return (
+            f"version: 1\nprogrammes:\n  - name: {json.dumps(first)}\n    include: ['x.test']\n"
+            f"  - name: {json.dumps(second)}\n    include: ['y.test']\n"
+        )
+
+    for first, second in (("a", " a "), ("a", "a"), ("a b", "\ta b\xa0")):
+        assert problems_of(two(first, second)) == [
+            f"programme name {first!r} is used more than once"
+        ]
+    for first, second in (("a", "A"), ("a b", "a  b"), ("e\N{COMBINING ACUTE ACCENT}", "\xe9")):
+        assert len(parse_scope(two(first, second)).programmes) == 2
+    # The same name twice is reported whatever else is wrong with the file.
+    problems = problems_of(two("a", "a").replace("['y.test']", "[]"))
+    assert "programme name 'a' is used more than once" in problems
     assert any("'include' must list at least one pattern" in problem for problem in problems)
 
 
-@pytest.mark.parametrize("name", ['"\\a"', '" \\t "', '"\\e\\0"', "''", "7", "[a]", "null"])
-def test_a_name_with_nothing_to_read_is_no_name(name: str) -> None:
-    text = f"version: 1\nprogrammes:\n  - name: {name}\n    include: ['example.com']\n"
-    assert any("'name' is missing or empty" in problem for problem in problems_of(text))
+def test_a_file_that_two_yaml_versions_would_split_differently_is_refused() -> None:
+    # No rule of the reference covers this. A YAML 1.1 reader takes the entry
+    # after the comment for an entry, a YAML 1.2 reader for more of the comment.
+    for char in ("\x85", "\N{LINE SEPARATOR}", "\N{PARAGRAPH SEPARATOR}"):
+        text = (
+            "version: 1\nprogrammes:\n  - name: a\n    include:\n      - example.com\n"
+            f"      # not yet{char}      - '*.example.net'\n"
+        )
+        (problem,) = problems_of(text)
+        assert "line 6: the character U+" in problem
+        assert "could be read in two ways" in problem
 
 
-def test_a_user_agent_that_does_not_print_is_described_in_a_form_that_does() -> None:
-    scope = parse_scope(scope_with('    request:\n      user_agent: "agent\\e[31m/1.0\\tx"\n'))
-    request = scope.programmes[0].request
-    assert request.user_agent == "agent\x1b[31m/1.0\tx"
-    assert request.unsendable == ("user_agent",)
-    assert scope.describe()["programmes"][0]["user_agent"] == "agent [31m/1.0 x"
-    plain = parse_scope(scope_with("    request:\n      user_agent: 'two  spaces/1.0'\n"))
-    assert plain.describe()["programmes"][0]["user_agent"] == "two  spaces/1.0"
-    assert parse_scope(MINIMAL).describe()["programmes"][0]["user_agent"] is None
-
-
-def test_a_header_value_that_is_replaced_is_not_warned_about() -> None:
-    scope = parse_scope(
-        scope_with('    request:\n      headers: { "X-A": "line\\nbreak", "x-a": "fine" }\n')
-    )
-    request = scope.programmes[0].request
-    assert request.headers == (("x-a", "fine"),)
-    assert request.unsendable == ()
-    (warning,) = scope.warnings
-    assert "header 'x-a' is also given as 'X-A'; the last one is used" in warning
+def test_a_byte_order_mark_and_windows_line_ends_are_fine() -> None:
+    text = "\N{ZERO WIDTH NO-BREAK SPACE}" + MINIMAL.lstrip("\n").replace("\n", "\r\n")
+    assert parse_scope(text).check("www.example.com").in_scope
 
 
 @pytest.mark.parametrize(

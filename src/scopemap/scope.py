@@ -3,8 +3,9 @@
 The format is fixed by the shared reference in docs/scope-file.md, and both
 tools that read it must accept and refuse exactly the same files. Loading is
 strict on purpose: a typo must stop the run, not change what is in scope.
-Whatever the reference accepts is accepted here too; where that deserves a
-second look, the file loads with a warning.
+The file is read as it was written (see yamltree), because the reference also
+fixes how a value may be written: which words may stand without quotes, and
+that numbers stand plainly.
 """
 
 from __future__ import annotations
@@ -13,18 +14,19 @@ import hashlib
 import ipaddress
 import math
 import re
-from collections.abc import Hashable, Iterator
+from collections import Counter
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
-import yaml
-
 from scopemap.hostnames import Host, InvalidHostError, format_ip, parse_host
-from scopemap.text import clean_text
+from scopemap.text import ELLIPSIS, clean_text
+from scopemap.yamltree import Map, Node, Scalar, Seq, TreeError, read_tree, reads_as
 
 SCOPE_VERSION = 1
 MAX_SCOPE_BYTES = 1_048_576
+MAX_NAME_LENGTH = 100
 
 DEFAULT_REQUESTS_PER_SECOND = 2.0
 DEFAULT_CONCURRENCY = 4
@@ -45,14 +47,15 @@ SPOOFING_HEADERS = frozenset(
         "via",
     }
 )
-# Refused by the shared reference because the HTTP client owns them. A Host
-# header in particular would send a request somewhere other than the host that
-# was checked against scope.
-CLIENT_OWNED_HEADERS = frozenset({"host", "content-length", "transfer-encoding", "connection"})
-# Accepted by the reference. They act on the connection more than on the
-# request, so the file loads with a warning.
-CONNECTION_HEADERS = frozenset(
+# Refused by the shared reference because the HTTP client owns them or because
+# they change how the connection behaves. A Host header in particular would
+# send a request somewhere other than the host that was checked against scope.
+CLIENT_OWNED_HEADERS = frozenset(
     {
+        "host",
+        "content-length",
+        "transfer-encoding",
+        "connection",
         "keep-alive",
         "upgrade",
         "te",
@@ -64,10 +67,23 @@ CONNECTION_HEADERS = frozenset(
 )
 
 _HEADER_NAME = re.compile(r"[!#$%&'*+\-.^_\x60|~0-9A-Za-z]+")
-# What cannot be put into a header on the wire: control characters other than
-# a tab. A value that holds one is accepted when the file is loaded, as the
-# reference says, and requests that would carry it are not sent.
-_UNSENDABLE = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")
+# Rule 16: a header value or a user agent holds printable ASCII and tabs, is
+# not empty and has no blank at either end. Nothing that passes can break out
+# of its header line.
+_HEADER_VALUE = re.compile(r"[\x21-\x7e](?:[\x20-\x7e\t]*[\x21-\x7e])?")
+# Rule 20: numbers stand in plain decimal digits.
+_RATE = re.compile(r"(?:0|[1-9][0-9]*)(?:\.[0-9]+)?")
+_COUNT = re.compile(r"0|[1-9][0-9]*")
+# Rule 22: the white space taken off both ends of a programme name. This is
+# what trim() removes in ECMAScript, so that both tools trim alike.
+_SURROUNDING = "".join(
+    chr(code)
+    for code in (
+        *(0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x20, 0xA0, 0x1680),
+        *range(0x2000, 0x200B),
+        *(0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF),
+    )
+)
 _MAPPED_IPV4 = ipaddress.IPv6Network("::ffff:0:0/96")
 
 PatternKind = Literal["host", "wildcard", "ip", "cidr"]
@@ -126,9 +142,6 @@ class RequestSettings:
     user_agent: str | None = None
     headers: tuple[tuple[str, str], ...] = ()
     rate_limit: RateLimit = field(default_factory=RateLimit)
-    # Names of the settings that cannot be sent as written ("user_agent" or a
-    # header name). Never their values.
-    unsendable: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -244,11 +257,7 @@ class Scope:
         return kept + exact
 
     def describe(self) -> dict[str, Any]:
-        """A JSON-ready description for events and state.
-
-        Header values are left out, and a user agent that does not print as it
-        is written is given in a form that does.
-        """
+        """A JSON-ready description for events and state. Header values are left out."""
         return {
             "sha256": self.sha256,
             "programmes": [
@@ -258,7 +267,7 @@ class Scope:
                     "exclude": [str(pattern) for pattern in programme.exclude],
                     "requests_per_second": programme.request.rate_limit.requests_per_second,
                     "concurrency": programme.request.rate_limit.concurrency,
-                    "user_agent": _shown(programme.request.user_agent or "") or None,
+                    "user_agent": programme.request.user_agent,
                     "header_names": [name for name, _ in programme.request.headers],
                 }
                 for programme in self.programmes
@@ -268,25 +277,6 @@ class Scope:
 
 def _covers(domain: str, name: str) -> bool:
     return name == domain or name.endswith("." + domain)
-
-
-class _StrictLoader(yaml.SafeLoader):
-    """SafeLoader that refuses duplicate keys instead of keeping the last one."""
-
-    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Hashable, Any]:
-        seen: set[Hashable] = set()
-        for key_node, _ in node.value:
-            if key_node.tag == "tag:yaml.org,2002:merge":
-                continue
-            key = self.construct_object(key_node, deep=True)
-            if not isinstance(key, Hashable):
-                continue
-            if key in seen:
-                raise yaml.constructor.ConstructorError(
-                    None, None, f"duplicate key {key!r}", key_node.start_mark
-                )
-            seen.add(key)
-        return super().construct_mapping(node, deep)
 
 
 def load_scope(path: Path | str) -> Scope:
@@ -310,42 +300,43 @@ def load_scope(path: Path | str) -> Scope:
 def parse_scope(text: str, *, origin: str = "scope file") -> Scope:
     """Validate scope-file text. Raises ScopeError listing every problem found."""
     try:
-        data = yaml.load(text, Loader=_StrictLoader)  # noqa: S506 - a SafeLoader subclass
-    except yaml.YAMLError as exc:
-        detail = " ".join(str(exc).split())
-        raise ScopeError([f"not valid YAML: {detail}"], origin) from exc
-    if not isinstance(data, dict):
+        root = read_tree(text)
+    except TreeError as exc:
+        raise ScopeError(exc.problems, origin) from exc
+    if not isinstance(root, Map):
         raise ScopeError(
             ["the top level must be a mapping with 'version' and 'programmes'"], origin
         )
 
     problems: list[str] = []
     warnings: list[str] = []
-    _reject_unknown_keys(data, {"version", "programmes"}, "top level", problems)
+    _reject_unknown_keys(root, {"version", "programmes"}, "top level", problems)
 
-    if "version" not in data:
+    version = root.get("version")
+    if version is None:
         problems.append(f"'version' is missing (this tool reads version {SCOPE_VERSION})")
-    elif not _is_number(data["version"]) or data["version"] != SCOPE_VERSION:
+    elif not (isinstance(version, Scalar) and version.plain and version.text == str(SCOPE_VERSION)):
         problems.append(
-            f"unsupported version {data['version']!r} (this tool reads version {SCOPE_VERSION})"
+            f"unsupported version {_written(version)} (this tool reads version {SCOPE_VERSION}, "
+            f"written as a bare {SCOPE_VERSION})"
         )
 
     programmes: list[Programme] = []
-    raw_programmes = data.get("programmes")
-    if "programmes" not in data:
+    listed = root.get("programmes")
+    if listed is None:
         problems.append("'programmes' is missing")
-    elif not isinstance(raw_programmes, list) or not raw_programmes:
+    elif not isinstance(listed, Seq) or not listed.items:
         problems.append("'programmes' must be a non-empty list")
     else:
-        # Names are compared as they are written, before any cleaning for display.
-        written: list[str] = []
-        for index, raw in enumerate(raw_programmes):
-            programme = _parse_programme(raw, f"programmes[{index}]", problems, warnings, written)
+        names: list[str] = []
+        for index, item in enumerate(listed.items):
+            programme = _parse_programme(item, f"programmes[{index}]", problems, warnings, names)
             if programme is not None:
                 programmes.append(programme)
         problems.extend(
             f"programme name {name!r} is used more than once"
-            for name in sorted({name for name in written if written.count(name) > 1})
+            for name, times in sorted(Counter(names).items())
+            if times > 1
         )
 
     if problems:
@@ -354,73 +345,118 @@ def parse_scope(text: str, *, origin: str = "scope file") -> Scope:
     return Scope(tuple(programmes), sha256=digest, origin=origin, warnings=tuple(warnings))
 
 
-def _reject_unknown_keys(
-    mapping: dict[Any, Any], allowed: set[str], where: str, problems: list[str]
-) -> None:
-    for key in mapping:
-        if key not in allowed:
+def _reject_unknown_keys(mapping: Map, allowed: set[str], where: str, problems: list[str]) -> None:
+    for key, _ in mapping.entries:
+        if key.text not in allowed:
             expected = ", ".join(sorted(allowed))
-            problems.append(f"{where}: unknown key {key!r} (expected one of: {expected})")
+            shown = clean_text(key.text, 60)
+            problems.append(f"{where}: unknown key {shown!r} (expected one of: {expected})")
 
 
-def _shown(text: str) -> str:
-    """Text from the scope file as it is shown and stored: untouched when it prints as it is."""
-    return text if text.isprintable() else clean_text(text)
+def _written(node: Node) -> str:
+    """A value as it stands in the file, in a form that is safe to put into a message."""
+    if isinstance(node, Seq):
+        return "a list"
+    if isinstance(node, Map):
+        return "a mapping"
+    if node.plain:
+        return clean_text(node.text, 60) or "nothing"
+    return repr(node.text) if len(node.text) <= 60 else repr(node.text[:60]) + ELLIPSIS
+
+
+def _string(node: Node, where: str, problems: list[str], *, echo: bool = True) -> str | None:
+    """The text at a place where the format expects a string (rule 19).
+
+    A quoted value is its text. An unquoted one is taken when every YAML
+    version reads it as a string, and is an error when YAML 1.1 or YAML 1.2
+    reads it as something else. Returns None after noting the problem. With
+    echo off the message does not repeat the value: header values are never
+    shown.
+    """
+    if not isinstance(node, Scalar):
+        problems.append(f"{where}: must be a string, not {_written(node)}")
+        return None
+    if node.plain:
+        kind = reads_as(node.text)
+        if kind is not None:
+            if not node.text:
+                problems.append(f"{where}: has no value")
+            elif echo:
+                problems.append(
+                    f"{where}: unquoted {clean_text(node.text, 60)} is read by YAML as {kind}; "
+                    "put it in quotes"
+                )
+            else:
+                problems.append(
+                    f"{where}: is not quoted, and YAML reads it as {kind}; put it in quotes"
+                )
+            return None
+    return node.text
 
 
 def _parse_programme(
-    raw: Any, where: str, problems: list[str], warnings: list[str], written: list[str]
+    node: Node, where: str, problems: list[str], warnings: list[str], names: list[str]
 ) -> Programme | None:
-    if not isinstance(raw, dict):
+    if not isinstance(node, Map):
         problems.append(f"{where}: must be a mapping")
         return None
     before = len(problems)
-    _reject_unknown_keys(raw, {"name", "include", "exclude", "request"}, where, problems)
+    _reject_unknown_keys(node, {"name", "include", "exclude", "request"}, where, problems)
 
-    name = raw.get("name")
-    if not isinstance(name, str) or not _shown(name.strip()):
-        # A name made only of whitespace or control characters is no name.
-        problems.append(f"{where}: 'name' is missing or empty")
-        name = ""
-    name = name.strip()
+    name = _parse_name(node.get("name"), where, problems)
     if name:
-        written.append(name)
-    # The name is a label for output and nothing else, so it is kept in a form
-    # that is safe to print.
-    shown = _shown(name)
-    label = f"{where} ({clean_text(shown, 60)})" if shown else where
-    if shown != name:
-        warnings.append(
-            f"{label}: 'name' contains a character that does not print; it is used as {shown!r}"
-        )
-    name = shown
+        names.append(name)
+    label = f"{where} ({name})" if name else where
 
     include: tuple[Pattern, ...] = ()
-    if not isinstance(raw.get("include"), list) or not raw["include"]:
+    listed = node.get("include")
+    if not isinstance(listed, Seq) or not listed.items:
         problems.append(f"{label}: 'include' must list at least one pattern")
     else:
-        include = tuple(_parse_patterns(raw["include"], f"{label}.include", problems, warnings))
+        include = tuple(_parse_patterns(listed, f"{label}.include", problems, warnings))
     exclude: tuple[Pattern, ...] = ()
-    if "exclude" in raw:
-        exclude = tuple(_parse_patterns(raw["exclude"], f"{label}.exclude", problems, warnings))
+    excluded = node.get("exclude")
+    if excluded is not None:
+        exclude = tuple(_parse_patterns(excluded, f"{label}.exclude", problems, warnings))
     request = RequestSettings()
-    if "request" in raw:
-        request = _parse_request(raw["request"], f"{label}.request", problems, warnings)
+    asked = node.get("request")
+    if asked is not None:
+        request = _parse_request(asked, f"{label}.request", problems)
 
     if len(problems) > before:
         return None
     return Programme(name=name, include=include, exclude=exclude, request=request)
 
 
+def _parse_name(node: Node | None, where: str, problems: list[str]) -> str:
+    """A programme name by rule 22, or "" after noting what is wrong with it."""
+    if node is None or (isinstance(node, Scalar) and node.plain and not node.text):
+        problems.append(f"{where}: 'name' is missing or empty")
+        return ""
+    text = _string(node, f"{where}.name", problems)
+    if text is None:
+        return ""
+    name = text.strip(_SURROUNDING)
+    if not name:
+        problems.append(f"{where}: 'name' is missing or empty")
+    elif len(name) > MAX_NAME_LENGTH:
+        problems.append(f"{where}: 'name' is longer than {MAX_NAME_LENGTH} characters")
+    elif not name.isprintable():
+        problems.append(f"{where}: 'name' contains a character that does not print")
+    else:
+        return name
+    return ""
+
+
 def _parse_patterns(
-    raw: Any, where: str, problems: list[str], warnings: list[str]
+    node: Node, where: str, problems: list[str], warnings: list[str]
 ) -> Iterator[Pattern]:
-    if not isinstance(raw, list):
+    if not isinstance(node, Seq):
         problems.append(f"{where}: must be a list of patterns (use [] for none)")
         return
-    for index, entry in enumerate(raw):
-        if not isinstance(entry, str):
-            problems.append(f"{where}[{index}]: pattern {entry!r} must be a quoted string")
+    for index, item in enumerate(node.items):
+        entry = _string(item, f"{where}[{index}]", problems)
+        if entry is None:
             continue
         try:
             pattern = parse_pattern(entry)
@@ -470,83 +506,81 @@ def parse_pattern(raw: str) -> Pattern:
             network = ipaddress.ip_network(text, strict=True)
         except ValueError as exc:
             raise ValueError(f"pattern {raw!r} is not a valid CIDR range ({exc})") from exc
-        return Pattern(raw=raw, kind="cidr", network=_unmapped(network))
+        if isinstance(network, ipaddress.IPv6Network) and network.subnet_of(_MAPPED_IPV4):
+            plain = ipaddress.IPv4Network(
+                (int(network.network_address) & 0xFFFFFFFF, network.prefixlen - 96)
+            )
+            raise ValueError(
+                f"pattern {raw!r} is a range of IPv4-mapped IPv6 addresses; write the IPv4 "
+                f"range, {plain}"
+            )
+        return Pattern(raw=raw, kind="cidr", network=network)
     try:
         host = parse_host(text, allow_port=False)
     except InvalidHostError as exc:
         raise ValueError(f"pattern {raw!r}: {exc}") from exc
-    if host.ip is not None:
-        return Pattern(raw=raw, kind="ip", network=ipaddress.ip_network(host.ip))
-    return Pattern(raw=raw, kind="host", name=host.name)
+    if host.ip is None:
+        return Pattern(raw=raw, kind="host", name=host.name)
+    if ":" in text and host.ip.version == 4:
+        # parse_host has already turned it into the IPv4 address (rule 15). As
+        # an entry it has to be written that way in the first place (rule 18).
+        raise ValueError(
+            f"pattern {raw!r} is an IPv4-mapped IPv6 address; write the IPv4 address, {host.name}"
+        )
+    return Pattern(raw=raw, kind="ip", network=ipaddress.ip_network(host.ip))
 
 
-def _unmapped(
-    network: ipaddress.IPv4Network | ipaddress.IPv6Network,
-) -> ipaddress.IPv4Network | ipaddress.IPv6Network:
-    """A range of IPv4-mapped IPv6 addresses as the IPv4 range it stands for (rule 15)."""
-    if isinstance(network, ipaddress.IPv6Network) and network.subnet_of(_MAPPED_IPV4):
-        address = int(network.network_address) & 0xFFFFFFFF
-        return ipaddress.IPv4Network((address, network.prefixlen - 96))
-    return network
-
-
-def _parse_request(
-    raw: Any, where: str, problems: list[str], warnings: list[str]
-) -> RequestSettings:
-    if not isinstance(raw, dict):
+def _parse_request(node: Node, where: str, problems: list[str]) -> RequestSettings:
+    if not isinstance(node, Map):
         problems.append(f"{where}: must be a mapping")
         return RequestSettings()
-    _reject_unknown_keys(raw, {"user_agent", "headers", "rate_limit"}, where, problems)
+    _reject_unknown_keys(node, {"user_agent", "headers", "rate_limit"}, where, problems)
 
-    unsendable: list[str] = []
     user_agent: str | None = None
-    if "user_agent" in raw:
-        value = raw["user_agent"]
-        if not isinstance(value, str) or not value.strip():
-            problems.append(f"{where}.user_agent: must be a non-empty string")
-        else:
-            user_agent = value.strip()
-            if _check_sendable(user_agent, f"{where}.user_agent", "it", warnings):
-                unsendable.append("user_agent")
+    agent = node.get("user_agent")
+    if agent is not None:
+        text = _string(agent, f"{where}.user_agent", problems, echo=False)
+        if text is not None:
+            wrong = _value_problem(text)
+            if wrong is None:
+                user_agent = text
+            else:
+                problems.append(f"{where}.user_agent: {wrong}")
 
-    headers: list[tuple[str, str]] = []
-    if "headers" in raw:
-        headers = _parse_headers(raw["headers"], f"{where}.headers", problems, warnings)
-        unsendable.extend(name for name, text in headers if _UNSENDABLE.search(text))
+    headers: tuple[tuple[str, str], ...] = ()
+    listed = node.get("headers")
+    if listed is not None:
+        headers = _parse_headers(listed, f"{where}.headers", problems)
 
     rate_limit = RateLimit()
-    if "rate_limit" in raw:
-        rate_limit = _parse_rate_limit(raw["rate_limit"], f"{where}.rate_limit", problems)
-    return RequestSettings(
-        user_agent=user_agent,
-        headers=tuple(headers),
-        rate_limit=rate_limit,
-        unsendable=tuple(unsendable),
-    )
+    limits = node.get("rate_limit")
+    if limits is not None:
+        rate_limit = _parse_rate_limit(limits, f"{where}.rate_limit", problems)
+    return RequestSettings(user_agent=user_agent, headers=headers, rate_limit=rate_limit)
 
 
-def _check_sendable(value: str, where: str, what: str, warnings: list[str]) -> bool:
-    """Warn about a header value that is odd on the wire. True when it cannot be sent at all."""
-    if _UNSENDABLE.search(value):
-        warnings.append(
-            f"{where}: {what} contains a control character and cannot be sent; "
-            "no HTTP request will be made to this programme's hosts"
-        )
-        return True
-    if not value.isascii():
-        warnings.append(f"{where}: {what} is not ASCII and is sent as UTF-8")
-    return False
+def _value_problem(text: str) -> str | None:
+    """Why a header value or a user agent breaks rule 16. None when it does not."""
+    if not text:
+        return "must not be empty"
+    if text[0] in " \t" or text[-1] in " \t":
+        return "must not begin or end with a space or a tab"
+    if not _HEADER_VALUE.fullmatch(text):
+        return "may only hold printable ASCII characters and tabs"
+    return None
 
 
-def _parse_headers(
-    raw: Any, where: str, problems: list[str], warnings: list[str]
-) -> list[tuple[str, str]]:
-    if not isinstance(raw, dict):
+def _parse_headers(node: Node, where: str, problems: list[str]) -> tuple[tuple[str, str], ...]:
+    if not isinstance(node, Map):
         problems.append(f"{where}: must be a mapping of header names to values")
-        return []
-    headers: dict[str, tuple[str, str]] = {}
-    for name, value in raw.items():
-        if not isinstance(name, str) or not _HEADER_NAME.fullmatch(name):
+        return ()
+    headers: list[tuple[str, str]] = []
+    spellings: dict[str, str] = {}
+    for key, value in node.entries:
+        name = _string(key, f"{where}: a header name", problems)
+        if name is None:
+            continue
+        if not _HEADER_NAME.fullmatch(name):
             problems.append(f"{where}: {name!r} is not a valid header name")
             continue
         lowered = name.lower()
@@ -554,58 +588,72 @@ def _parse_headers(
             problems.append(f"{where}: header {name!r} is refused (it spoofs origin or identity)")
             continue
         if lowered in CLIENT_OWNED_HEADERS:
-            problems.append(f"{where}: header {name!r} is refused (the HTTP client sets it)")
-            continue
-        if not isinstance(value, str):
-            problems.append(f"{where}: the value of {name!r} must be a quoted string")
-            continue
-        if lowered in CONNECTION_HEADERS:
-            warnings.append(
-                f"{where}: header {name!r} acts on the connection itself; it is sent as written"
+            problems.append(
+                f"{where}: header {name!r} is refused (the HTTP client owns it, or it changes "
+                "how the connection behaves)"
             )
-        if lowered in headers:
-            # Two spellings of one header name. The reference allows it; a
-            # request can only carry one of them, and that is the last.
-            earlier = headers.pop(lowered)[0]
-            warnings.append(
-                f"{where}: header {name!r} is also given as {earlier!r}; the last one is used"
+            continue
+        if lowered in spellings:
+            problems.append(
+                f"{where}: header {name!r} is also given as {spellings[lowered]!r}; names that "
+                "differ only in case are the same header"
             )
-        headers[lowered] = (name, value.strip())
-    for name, text in headers.values():
-        _check_sendable(text, where, f"the value of {name!r}", warnings)
-    return list(headers.values())
+            continue
+        spellings[lowered] = name
+        text = _string(value, f"{where}: the value of {name!r}", problems, echo=False)
+        if text is None:
+            continue
+        wrong = _value_problem(text)
+        if wrong is not None:
+            problems.append(f"{where}: the value of {name!r} {wrong}")
+            continue
+        headers.append((name, text))
+    return tuple(headers)
 
 
-def _parse_rate_limit(raw: Any, where: str, problems: list[str]) -> RateLimit:
-    if not isinstance(raw, dict):
+def _parse_rate_limit(node: Node, where: str, problems: list[str]) -> RateLimit:
+    if not isinstance(node, Map):
         problems.append(f"{where}: must be a mapping")
         return RateLimit()
-    _reject_unknown_keys(raw, {"requests_per_second", "concurrency"}, where, problems)
+    _reject_unknown_keys(node, {"requests_per_second", "concurrency"}, where, problems)
 
     rate = DEFAULT_REQUESTS_PER_SECOND
-    if "requests_per_second" in raw:
-        value = raw["requests_per_second"]
-        if _is_positive_number(value):
-            rate = float(value)
+    written = node.get("requests_per_second")
+    if written is not None:
+        digits = _digits(written, _RATE)
+        if digits is not None and _usable(digits):
+            rate = float(digits)
         else:
             problems.append(
-                f"{where}.requests_per_second: must be a positive number, got {value!r}"
+                f"{where}.requests_per_second: must be a positive number in plain digits, such "
+                f"as 2 or 0.5, got {_written(written)}"
             )
 
     concurrency = DEFAULT_CONCURRENCY
-    if "concurrency" in raw:
-        value = raw["concurrency"]
-        if _is_positive_number(value) and float(value).is_integer():
-            concurrency = int(value)
+    written = node.get("concurrency")
+    if written is not None:
+        digits = _digits(written, _COUNT)
+        if digits is not None and _usable(digits):
+            concurrency = int(digits)
         else:
-            problems.append(f"{where}.concurrency: must be a positive whole number, got {value!r}")
+            problems.append(
+                f"{where}.concurrency: must be a positive whole number in plain digits, such "
+                f"as 4, got {_written(written)}"
+            )
     return RateLimit(requests_per_second=rate, concurrency=concurrency)
 
 
-def _is_number(value: Any) -> bool:
-    """An integer or a float. YAML's true and false are not numbers."""
-    return isinstance(value, int | float) and not isinstance(value, bool)
+def _digits(node: Node, pattern: re.Pattern[str]) -> str | None:
+    """The text of a number that is written plainly (rule 20), or None."""
+    if isinstance(node, Scalar) and node.plain and pattern.fullmatch(node.text):
+        return node.text
+    return None
 
 
-def _is_positive_number(value: Any) -> bool:
-    return _is_number(value) and math.isfinite(value) and value > 0
+def _usable(digits: str) -> bool:
+    """True for a number that is above zero and not too large to be a number at all.
+
+    Digits that no float can hold come out as infinity. As a rate that would
+    be no limit, and the reference gives no upper bound to stop at instead.
+    """
+    return 0 < float(digits) < math.inf

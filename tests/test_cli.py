@@ -94,6 +94,58 @@ def test_a_missing_or_invalid_scope_file_stops_the_run(
     assert run_cli("run", "--scope", str(empty)) == 2
 
 
+def test_a_refused_scope_file_lists_what_to_fix_and_repeats_no_header_value(
+    run_cli: Cli, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, no_real_network: None
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    bad = tmp_path / "bad.yaml"
+    bad.write_text(
+        "version: 1.0\n"
+        "programmes:\n"
+        "  - name: yes\n"
+        "    include: ['example.com', '::ffff:192.0.2.1']\n"
+        "    request:\n"
+        "      user_agent: 20261222\n"
+        "      headers:\n"
+        '        X-Research: "placeholder-value\\r\\nX-Injected: 1"\n'
+        "        Expect: '100-continue'\n"
+        "      rate_limit: { concurrency: 010 }\n",
+        encoding="utf-8",
+    )
+    for command in (["check", "--scope", str(bad)], ["run", "--scope", str(bad), "--active"]):
+        assert run_cli(*command) == 2
+        assert run_cli.out == ""
+        problems = [line[4:] for line in run_cli.err.splitlines() if line.startswith("  - ")]
+        assert problems == [
+            "unsupported version 1.0 (this tool reads version 1, written as a bare 1)",
+            "programmes[0].name: unquoted yes is read by YAML as a boolean; put it in quotes",
+            "programmes[0].include[1]: pattern '::ffff:192.0.2.1' is an IPv4-mapped IPv6 "
+            "address; write the IPv4 address, 192.0.2.1",
+            "programmes[0].request.user_agent: is not quoted, and YAML reads it as a number; "
+            "put it in quotes",
+            "programmes[0].request.headers: the value of 'X-Research' may only hold printable "
+            "ASCII characters and tabs",
+            "programmes[0].request.headers: header 'Expect' is refused (the HTTP client owns "
+            "it, or it changes how the connection behaves)",
+            "programmes[0].request.rate_limit.concurrency: must be a positive whole number in "
+            "plain digits, such as 4, got 010",
+        ]
+        assert f"scope file {bad}: 7 problems" in run_cli.err
+        for kept_out in ("placeholder-value", "X-Injected", "20261222"):
+            assert kept_out not in run_cli.err
+    assert [path.name for path in tmp_path.iterdir()] == ["bad.yaml"]
+
+    # A file that is not YAML is reported by line, without the line itself.
+    bad.write_text(
+        "version: 1\nprogrammes:\n  - name: a\n    include: ['example.com']\n"
+        "    request:\n      headers:\n        X-Research: 'placeholder-value\n",
+        encoding="utf-8",
+    )
+    assert run_cli("check", "--scope", str(bad)) == 2
+    assert "not valid YAML: line " in run_cli.err
+    assert "placeholder-value" not in run_cli.err
+
+
 def test_no_command_prints_help(run_cli: Cli) -> None:
     assert run_cli() == 2
     assert "usage:" in run_cli.err
@@ -534,115 +586,3 @@ def test_a_run_that_cannot_write_its_events_is_marked_failed(
     assert run_cli(*RUN, "--workspace", str(workspace), "--quiet") == 0
     assert run_cli("diff", "--workspace", str(workspace)) == 2
     assert "no complete run before run 2" in run_cli.err
-
-
-# A file the reference accepts and this tool warns about -------------------------
-
-ODD_SCOPE = (
-    "version: 1.0\n"
-    "programmes:\n"
-    '  - name: "first\\e[2J\\aprogramme"\n'
-    '    include: ["example.com", "*.example.com", "::ffff:192.0.2.0/124"]\n'
-    '    exclude: ["status.example.com", "*.corp.example.com"]\n'
-    "    request:\n"
-    '      user_agent: "agent\\e[31m/1.0"\n'
-    "      headers:\n"
-    '        X-Research: "handle\\r\\nX-Injected: yes"\n'
-    "  - name: second-programme\n"
-    '    include: ["*.example.org", "api.example.net"]\n'
-    '    exclude: ["old.example.org"]\n'
-    "    request:\n"
-    '      headers: { "X-Team": "one", "x-team": "caf\xe9", "Expect": "100-continue" }\n'
-)
-
-
-def control_characters(text: str) -> set[str]:
-    return {char for char in text if (ord(char) < 32 and char != "\n") or ord(char) == 127}
-
-
-def test_an_odd_scope_file_loads_warns_and_prints_cleanly(
-    run_cli: Cli, tmp_path: Path, no_real_network: None
-) -> None:
-    scope = tmp_path / "scope.yaml"
-    scope.write_text(ODD_SCOPE, encoding="utf-8")
-
-    hosts = ["www.example.com", "::ffff:192.0.2.3", "[::ffff:192.0.2.4]:8443", "192.0.2.16"]
-    assert run_cli("check", "--scope", str(scope), *hosts) == 0
-    assert run_cli.out.splitlines() == [
-        "www.example.com: in scope (first [2J programme)",
-        "::ffff:192.0.2.3: in scope (first [2J programme)",
-        "[::ffff:192.0.2.4]:8443: in scope (first [2J programme)",
-        "192.0.2.16: out of scope (not listed)",
-    ]
-    warnings = [line for line in run_cli.err.splitlines() if line.startswith("warning: ")]
-    assert len(warnings) == 6
-    assert "'name' contains a character that does not print" in warnings[0]
-    assert "request.user_agent: it contains a control character" in warnings[1]
-    assert "the value of 'X-Research' contains a control character" in warnings[2]
-    assert "header 'x-team' is also given as 'X-Team'; the last one is used" in warnings[3]
-    assert "header 'Expect' acts on the connection itself" in warnings[4]
-    assert "the value of 'x-team' is not ASCII and is sent as UTF-8" in warnings[5]
-    assert control_characters(run_cli.out + run_cli.err) == set()
-    assert "X-Injected" not in run_cli.out + run_cli.err
-
-    assert run_cli("run", "--scope", str(scope), "--active", "--dry-run") == 0
-    plan = run_cli.out
-    assert "  first [2J programme\n" in plan
-    assert "include: example.com, *.example.com, 192.0.2.0/28\n" in plan
-    assert "user agent: agent [31m/1.0\n" in plan
-    assert (
-        "no HTTP request would be sent to these hosts: user_agent, X-Research cannot be sent "
-        "as written\n" in plan
-    )
-    assert "extra headers: x-team, Expect\n" in plan
-    assert plan.count("no HTTP request would be sent") == 1
-    assert control_characters(plan + run_cli.err) == set()
-    assert "X-Injected" not in plan + run_cli.err
-
-
-def test_a_run_on_an_odd_scope_file_sends_only_what_can_be_sent(
-    run_cli: Cli, tmp_path: Path, no_real_network: None
-) -> None:
-    scope = tmp_path / "scope.yaml"
-    scope.write_text(ODD_SCOPE, encoding="utf-8")
-    workspace = tmp_path / "ws"
-    arguments = ["run", "--scope", str(scope), "--fixtures", str(FIXTURES), "--virtual-time"]
-    assert run_cli(*arguments, "--workspace", str(workspace), "--active", "--seed", "1") == 0
-    assert control_characters(run_cli.out + run_cli.err) == set()
-
-    text = (workspace / "run-0001.jsonl").read_text(encoding="utf-8")
-    events = [json.loads(line) for line in text.splitlines()]
-    loaded = next(event for event in events if event["event"] == "scope.loaded")
-    assert [programme["name"] for programme in loaded["programmes"]] == [
-        "first [2J programme",
-        "second-programme",
-    ]
-    assert loaded["programmes"][0]["user_agent"] == "agent [31m/1.0"
-    assert loaded["programmes"][0]["header_names"] == ["X-Research"]
-    assert len(loaded["warnings"]) == 6
-
-    # Every probe of the first programme's hosts stopped before a request was made.
-    probes = [event for event in events if event["event"] == "http.probed"]
-    first = [probe for probe in probes if probe["host"].endswith("example.com")]
-    second = [probe for probe in probes if not probe["host"].endswith("example.com")]
-    assert first
-    assert second
-    assert {probe["status"] for probe in first} == {None}
-    assert {probe["error"] for probe in first} == {"protocol"}
-    assert all("cannot be sent as written" in probe["detail"] for probe in first)
-    assert any(probe["status"] == 200 for probe in second)
-    summary = events[-1]
-    assert summary["event"] == "run.summary"
-    assert 0 < summary["target_requests"] < 35
-
-    # Nothing from the file reaches a terminal, a browser or the state file unescaped,
-    # and the header values reach none of them at all.
-    report = (workspace / "run-0001.html").read_text(encoding="utf-8")
-    assert control_characters(report) == set()
-    assert control_characters(text) == set()
-    state = (workspace / "state.sqlite3").read_bytes()
-    for stored in (text.encode(), report.encode(), state):
-        assert b"X-Injected" not in stored
-        assert b"handle" not in stored
-        assert "caf\xe9".encode() not in stored
-        assert b"\x1b[" not in stored

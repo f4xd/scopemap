@@ -262,6 +262,194 @@
     {
       "why": "negative rate",
       "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      rate_limit: { requests_per_second: -1 }\n"
+    },
+    {
+      "why": "header value with a line break",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"X-Research\": \"a\\r\\nX-Evil: 1\" }\n"
+    },
+    {
+      "why": "header value with a control character",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"X-Research\": \"a\\x01b\" }\n"
+    },
+    {
+      "why": "header value with a non-ASCII character",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"X-Research\": \"caf\\xe9\" }\n"
+    },
+    {
+      "why": "empty header value",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"X-Research\": \"\" }\n"
+    },
+    {
+      "why": "header value with a trailing space",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"X-Research\": \"a \" }\n"
+    },
+    {
+      "why": "user agent with a line break",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      user_agent: \"a\\nb\"\n"
+    },
+    {
+      "why": "empty user agent",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      user_agent: \"\"\n"
+    },
+    {
+      "why": "user agent with a non-ASCII character",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      user_agent: \"t\\xe9st/1.0\"\n"
+    },
+    {
+      "why": "Keep-Alive header",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"Keep-Alive\": \"timeout=5\" }\n"
+    },
+    {
+      "why": "Upgrade header",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"upgrade\": \"websocket\" }\n"
+    },
+    {
+      "why": "TE header",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"TE\": \"trailers\" }\n"
+    },
+    {
+      "why": "Trailer header",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"Trailer\": \"X-A\" }\n"
+    },
+    {
+      "why": "Expect header",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"Expect\": \"100-continue\" }\n"
+    },
+    {
+      "why": "Proxy-Authorization header",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"Proxy-Authorization\": \"Basic eA==\" }\n"
+    },
+    {
+      "why": "Proxy-Connection header",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"proxy-connection\": \"keep-alive\" }\n"
+    },
+    {
+      "why": "header names that differ only in case",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"X-A\": \"1\", \"x-a\": \"2\" }\n"
+    },
+    {
+      "why": "IPv4-mapped IPv6 entry",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"::ffff:192.0.2.1\"]\n"
+    },
+    {
+      "why": "IPv4-mapped IPv6 range",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"::ffff:192.0.2.0/124\"]\n"
+    },
+    {
+      "why": "address in square brackets",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"[2001:db8::1]\"]\n"
+    },
+    {
+      "why": "netmask after the slash",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"192.0.2.0/255.255.255.240\"]\n"
+    },
+    {
+      "why": "wildcard in front of an IP address",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"*.192.0.2.1\"]\n"
+    },
+    {
+      "why": "unquoted name that YAML 1.1 reads as a boolean",
+      "scope": "version: 1\nprogrammes:\n  - name: yes\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "unquoted entry that YAML 1.1 reads as a boolean",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [no]\n"
+    },
+    {
+      "why": "unquoted entry that YAML reads as a number",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [123]\n"
+    },
+    {
+      "why": "unquoted name that YAML reads as null",
+      "scope": "version: 1\nprogrammes:\n  - name: null\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "unquoted header value that YAML reads as a date",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"X-Research\": 2026-01-01 }\n"
+    },
+    {
+      "why": "concurrency with a leading zero",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      rate_limit: { concurrency: 010 }\n"
+    },
+    {
+      "why": "rate with an exponent",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      rate_limit: { requests_per_second: 1e1 }\n"
+    },
+    {
+      "why": "rate in sexagesimal notation",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      rate_limit: { requests_per_second: 1:30 }\n"
+    },
+    {
+      "why": "infinite rate",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      rate_limit: { requests_per_second: .inf }\n"
+    },
+    {
+      "why": "concurrency written as 3.0",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      rate_limit: { concurrency: 3.0 }\n"
+    },
+    {
+      "why": "quoted concurrency",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      rate_limit: { concurrency: \"4\" }\n"
+    },
+    {
+      "why": "quoted rate",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      rate_limit: { requests_per_second: \"2\" }\n"
+    },
+    {
+      "why": "rate with a sign",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      rate_limit: { requests_per_second: +2 }\n"
+    },
+    {
+      "why": "hexadecimal concurrency",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      rate_limit: { concurrency: 0x4 }\n"
+    },
+    {
+      "why": "version written as 1.0",
+      "scope": "version: 1.0\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "quoted version",
+      "scope": "version: \"1\"\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "anchor and alias",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: &hosts [\"example.com\"]\n  - name: b\n    include: *hosts\n"
+    },
+    {
+      "why": "merge key",
+      "scope": "version: 1\nbase: &base\n  include: [\"example.com\"]\nprogrammes:\n  - name: a\n    <<: *base\n"
+    },
+    {
+      "why": "explicit tag",
+      "scope": "version: 1\nprogrammes:\n  - name: !!str a\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "two YAML documents",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n---\nversion: 1\nprogrammes:\n  - name: b\n    include: [\"example.org\"]\n"
+    },
+    {
+      "why": "request with no value",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n"
+    },
+    {
+      "why": "headers with no value",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers:\n"
+    },
+    {
+      "why": "rate_limit with no value",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      rate_limit:\n"
+    },
+    {
+      "why": "name that is only whitespace",
+      "scope": "version: 1\nprogrammes:\n  - name: \"   \"\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "names equal after trimming",
+      "scope": "version: 1\nprogrammes:\n  - name: \"a\"\n    include: [\"example.com\"]\n  - name: \" a \"\n    include: [\"example.org\"]\n"
+    },
+    {
+      "why": "name with a control character",
+      "scope": "version: 1\nprogrammes:\n  - name: \"a\\x07b\"\n    include: [\"example.com\"]\n"
     }
   ],
   "redirects": [
@@ -293,6 +481,26 @@
     {
       "why": "IPv6 CIDR",
       "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"2001:db8::/32\"]\n"
+    },
+    {
+      "why": "unquoted name and entries that are plain words",
+      "scope": "version: 1\nprogrammes:\n  - name: example-programme\n    include: [example.com, api.example.org]\n    exclude: [status.example.com]\n"
+    },
+    {
+      "why": "tab inside a header value",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"X-Research\": \"a\\tb\" }\n"
+    },
+    {
+      "why": "punctuation in a header value and a user agent",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      user_agent: \"tool/1.0 (+https://example.org/contact; research)\"\n      headers: { \"X-Research\": \"handle_01; team=red, id=7\" }\n"
+    },
+    {
+      "why": "fractional rate with integer concurrency",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      rate_limit: { requests_per_second: 2.5, concurrency: 4 }\n"
+    },
+    {
+      "why": "name with spaces inside",
+      "scope": "version: 1\nprogrammes:\n  - name: \"Example programme 2026\"\n    include: [\"example.com\"]\n"
     }
   ]
 }

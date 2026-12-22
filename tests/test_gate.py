@@ -22,7 +22,7 @@ from scopemap.gate import (
     real_transport,
 )
 from scopemap.ratelimit import Backoff
-from scopemap.scope import SPOOFING_HEADERS, Scope, parse_scope
+from scopemap.scope import SPOOFING_HEADERS, ScopeError, parse_scope
 from scopemap.urls import split_url
 from scopemap.virtualtime import run_virtual
 from tests.support import Net, conformance_scope, of_type, open_gate
@@ -682,51 +682,19 @@ def test_a_url_httpx_cannot_parse_is_a_fetch_error() -> None:
     assert net.requests == []
 
 
-UNSENDABLE = (
-    "version: 1\nprogrammes:\n"
-    "  - name: broken\n    include: ['www.example.com']\n"
-    '    request:\n      headers: { "X-Research": "handle\\r\\nX-Injected: yes" }\n'
-    "  - name: fine\n    include: ['app.example.org']\n"
-)
-
-
-def test_a_programme_whose_header_cannot_be_sent_gets_no_request_at_all() -> None:
-    scope = parse_scope(UNSENDABLE)
-    assert scope.programmes[0].request.unsendable == ("X-Research",)
-    assert dict(scope.programmes[0].request.headers)["X-Research"] == "handle\r\nX-Injected: yes"
-    net = Net(ok)
-
-    async def main() -> None:
-        async with open_gate(net, scope=scope) as (gate, events):
-            with pytest.raises(FetchError) as caught:
-                await gate.get("https://www.example.com/")
-            assert caught.value.kind == "protocol"
-            assert "X-Research cannot be sent as written" in caught.value.detail
-            # The name of the header is reported. Its value never is.
-            assert "X-Injected" not in caught.value.detail
-            assert "handle" not in caught.value.detail
-            assert gate.requests == 0
-            assert events == []
-            # Another programme in the same file is not affected.
-            assert (await gate.get("https://app.example.org/")).status == 200
-
-    run_virtual(main())
-    assert net.urls == ["https://app.example.org/"]
-
-
-def header_scope(value: str) -> Scope:
+def header_scope(value: str) -> str:
     """A scope file whose one programme sends X-A with the given value."""
-    return parse_scope(
+    return (
         "version: 1\nprogrammes:\n  - name: a\n    include: ['example.com']\n"
         f"    request:\n      headers: {{ 'X-A': {json.dumps(value)} }}\n"
     )
 
 
-def test_what_can_be_written_into_a_request_is_decided_before_anything_is_sent() -> None:
-    # The reference accepts any string as a header value. The HTTP library
-    # refuses to write a line break or a NUL into a request, but it would write
-    # other control characters. The reader marks every one of them, and the
-    # gate sends nothing for a programme that has one.
+def test_what_the_scope_reader_lets_through_can_always_be_written_into_a_request() -> None:
+    # Rule 16 of the scope reference decides what a header value may hold. The
+    # HTTP library has rules of its own: it refuses a line break or a NUL, and
+    # it would write other control characters. The reader stops all of them
+    # when the file is loaded, and everything it lets through can be written.
     def write(value: str) -> None:
         raw: list[tuple[bytes, bytes]] = [
             (b"Host", b"www.example.com"),
@@ -737,13 +705,16 @@ def test_what_can_be_written_into_a_request_is_decided_before_anything_is_sent()
     for value in ("line\r\nX-Injected: yes", "line\nbreak", "nul\x00byte", "form\x0cfeed"):
         with pytest.raises(h11.LocalProtocolError):
             write(value)
-        assert header_scope(value).programmes[0].request.unsendable == ("X-A",)
-    for value in ("bell\x07", "escape\x1b[31m", "del\x7f", "back\x08space"):
+        with pytest.raises(ScopeError):
+            parse_scope(header_scope(value))
+    for value in ("bell\x07", "escape\x1b[31m", "del\x7f", "back\x08space", "caf\xe9"):
         write(value)
-        assert header_scope(value).programmes[0].request.unsendable == ("X-A",)
-    for value in ("tab\tinside", "caf\xe9", "plain", ""):
+        with pytest.raises(ScopeError):
+            parse_scope(header_scope(value))
+    for code in [0x09, *range(0x20, 0x7F)]:
+        value = f"a{chr(code)}b"
         write(value)
-        assert header_scope(value).programmes[0].request.unsendable == ()
+        assert parse_scope(header_scope(value)).programmes[0].request.headers == (("X-A", value),)
 
 
 def test_an_error_while_writing_a_request_never_quotes_a_header() -> None:
@@ -763,28 +734,22 @@ def test_an_error_while_writing_a_request_never_quotes_a_header() -> None:
     assert len(net.requests) == 1
 
 
-def test_connection_headers_the_reference_allows_are_sent_as_written() -> None:
+def test_a_tab_inside_a_value_is_sent_as_written() -> None:
     scope = parse_scope(
-        """
-version: 1
-programmes:
-  - name: p
-    include: ["www.example.com"]
-    request:
-      headers: { "Expect": "100-continue", "TE": "trailers", "X-One": "a", "x-one": "b" }
-"""
+        "version: 1\nprogrammes:\n  - name: p\n    include: ['www.example.com']\n"
+        '    request:\n      user_agent: "tool/1.0\\t(research)"\n'
+        '      headers: { "X-Research": "handle\\t01; team=red" }\n'
     )
     net = Net(ok)
 
     async def main() -> None:
         async with open_gate(net, scope=scope) as (gate, _):
-            await gate.get("https://www.example.com/")
+            assert (await gate.get("https://www.example.com/")).status == 200
 
     run_virtual(main())
-    headers = net.requests[0].headers
-    assert headers["expect"] == "100-continue"
-    assert headers["te"] == "trailers"
-    assert headers.get_list("x-one") == ["b"]
+    raw = {name.lower(): value for name, value in net.requests[0].headers.raw}
+    assert raw[b"x-research"] == b"handle\t01; team=red"
+    assert raw[b"user-agent"] == b"tool/1.0\t(research)"
 
 
 def test_a_mapped_address_is_only_ever_requested_as_its_ipv4_address() -> None:
@@ -829,23 +794,3 @@ def test_an_address_written_two_ways_is_paced_as_one_address() -> None:
         "b.example.org": 0.5,
         "d.example.org": 0.5,
     }
-
-
-def test_a_value_that_is_not_ascii_is_sent_as_utf8() -> None:
-    scope = parse_scope(
-        "version: 1\nprogrammes:\n  - name: p\n    include: ['www.example.com']\n"
-        "    request:\n      user_agent: 'r\xe9sum\xe9/1.0'\n"
-        "      headers: { 'X-Research': 'caf\xe9 \N{SNOWMAN}' }\n"
-    )
-    assert scope.programmes[0].request.unsendable == ()
-    assert len(scope.warnings) == 2
-    net = Net(ok)
-
-    async def main() -> None:
-        async with open_gate(net, scope=scope) as (gate, _):
-            assert (await gate.get("https://www.example.com/")).status == 200
-
-    run_virtual(main())
-    raw = {name.lower(): value for name, value in net.requests[0].headers.raw}
-    assert raw[b"x-research"] == "caf\xe9 \N{SNOWMAN}".encode()
-    assert raw[b"user-agent"] == "r\xe9sum\xe9/1.0".encode()

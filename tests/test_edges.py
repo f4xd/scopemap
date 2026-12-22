@@ -48,9 +48,10 @@ RUN = ["run", "--scope", str(EXAMPLE_SCOPE), "--fixtures", str(FIXTURES), "--vir
 # Scope files ------------------------------------------------------------------
 
 
-def test_yaml_anchors_and_merges_are_plain_yaml() -> None:
-    scope = parse_scope(
-        """
+def test_yaml_anchors_and_merges_are_refused() -> None:
+    with pytest.raises(ScopeError) as caught:
+        parse_scope(
+            """
 version: 1
 programmes:
   - &first
@@ -61,10 +62,12 @@ programmes:
     name: second
     include: ["*.example.org"]
 """
-    )
-    first, second = scope.programmes
-    assert [str(pattern) for pattern in second.include] == ["*.example.org"]
-    assert second.exclude == first.exclude
+        )
+    assert caught.value.problems == [
+        "line 4: an anchor (&first) is not allowed",
+        "line 8: an alias (*first) is not allowed",
+        "line 8: a merge key (<<) is not allowed",
+    ]
 
 
 @pytest.mark.parametrize(
