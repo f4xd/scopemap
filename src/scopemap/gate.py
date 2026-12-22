@@ -283,7 +283,7 @@ class Gate:
                 reason="rate_limited" if fetched.status == 429 else "unavailable",
                 status=fetched.status,
                 retry_after=asked,
-                wait=wait,
+                wait=0.0 if state.abandoned else wait,
                 attempt=state.strikes,
                 gave_up=state.abandoned,
             )

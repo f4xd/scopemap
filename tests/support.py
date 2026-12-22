@@ -15,9 +15,18 @@ from typing import Any
 import httpx
 
 from scopemap.events import EventLog
+from scopemap.fixtures import FixtureWorld
 from scopemap.gate import Gate, GateSettings
+from scopemap.model import Snapshot
 from scopemap.ratelimit import Throttle
-from scopemap.scope import Scope, parse_scope
+from scopemap.runner import RunConfig, Runner, fixture_network
+from scopemap.scope import Scope, load_scope, parse_scope
+
+REPO = Path(__file__).resolve().parent.parent
+EXAMPLES = REPO / "examples"
+FIXTURES = EXAMPLES / "fixtures"
+EXAMPLE_SCOPE = EXAMPLES / "scope.yaml"
+STARTED = "2026-01-01T00:00:00+00:00"
 
 CASES: dict[str, Any] = json.loads(
     (Path(__file__).parent / "scope-cases.json").read_text(encoding="utf-8")
@@ -102,3 +111,46 @@ async def open_gate(
         yield gate, seen
     finally:
         await gate.aclose()
+
+
+class Ran:
+    """A finished fixture run: what it produced and everything it sent."""
+
+    def __init__(self, snapshot: Snapshot, events: list[Event], world: FixtureWorld) -> None:
+        self.snapshot = snapshot
+        self.events = events
+        self.world = world
+
+    def of(self, name: str) -> list[Event]:
+        return of_type(self.events, name)
+
+
+def run_example(
+    *,
+    active: bool = True,
+    world: FixtureWorld | None = None,
+    scope: Scope | None = None,
+    run_id: int | None = 1,
+    **settings: Any,
+) -> Ran:
+    """Run the tool on the example scope and fixture world, on a virtual clock."""
+    the_world = world if world is not None else FixtureWorld.load(FIXTURES)
+    the_scope = scope if scope is not None else load_scope(EXAMPLE_SCOPE)
+    settings.setdefault("seed", 7)
+
+    async def main() -> Ran:
+        events, seen = new_events()
+        runner = Runner(
+            the_scope,
+            RunConfig(active=active, **settings),
+            fixture_network(the_world),
+            events,
+            run_id=run_id,
+            started_at=STARTED,
+            wall_now=lambda: NOW,
+        )
+        return Ran(await runner.run(), seen, the_world)
+
+    from scopemap.virtualtime import run_virtual
+
+    return run_virtual(main())

@@ -184,6 +184,7 @@ class SentRequest:
     host: str
     headers: Mapping[str, str]
     verify: bool
+    time: float
 
 
 def _date(value: Any, default: date) -> date:
@@ -292,7 +293,14 @@ class FixtureWorld:
         url = str(request.url)
         host = request.url.raw_host.decode("ascii")
         self.sent.append(
-            SentRequest(request.method, url, host, dict(request.headers.items()), verify)
+            SentRequest(
+                request.method,
+                url,
+                host,
+                dict(request.headers.items()),
+                verify,
+                asyncio.get_running_loop().time(),
+            )
         )
         specs = self._http.get(url)
         if specs is None:

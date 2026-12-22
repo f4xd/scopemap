@@ -1,0 +1,25 @@
+# Example scope file. Every name here is a reserved example name.
+# The format is described in docs/scope-file.md.
+version: 1
+programmes:
+  - name: example-programme
+    include:
+      - "example.com"
+      - "*.example.com"
+      - "192.0.2.0/28"
+    exclude:
+      - "status.example.com"
+      - "*.corp.example.com"
+    request:
+      user_agent: "example-researcher/1.0 (+security@example.org)"
+      headers:
+        X-Research: "example-handle"
+      rate_limit:
+        requests_per_second: 2
+        concurrency: 4
+  - name: second-programme
+    include:
+      - "*.example.org"
+      - "api.example.net"
+    exclude:
+      - "old.example.org"

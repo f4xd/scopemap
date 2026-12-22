@@ -922,7 +922,8 @@
         },
         "wait_ms": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "description": "How long nothing is sent to the host. 0 when the tool gave up on it."
         },
         "attempt": {
           "type": "integer",
@@ -969,7 +970,8 @@
         "status": {
           "enum": [
             "complete",
-            "interrupted"
+            "interrupted",
+            "failed"
           ]
         },
         "duration_ms": {
@@ -983,6 +985,11 @@
         "names_out_of_scope": {
           "type": "integer",
           "minimum": 0
+        },
+        "not_touched": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Names seen to which nothing was sent: out of scope, or found too late to be mapped."
         },
         "urls_in_scope": {
           "type": "integer",
@@ -1049,6 +1056,7 @@
         "duration_ms",
         "names_in_scope",
         "names_out_of_scope",
+        "not_touched",
         "urls_in_scope",
         "js_urls",
         "sources_ok",

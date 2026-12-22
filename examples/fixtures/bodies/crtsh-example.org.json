@@ -1,0 +1,14 @@
+[
+ {
+  "issuer_ca_id": 1,
+  "common_name": "app.example.org",
+  "name_value": "app.example.org\nwww.example.org",
+  "id": 2001
+ },
+ {
+  "issuer_ca_id": 1,
+  "common_name": "old.example.org",
+  "name_value": "old.example.org",
+  "id": 2002
+ }
+]

@@ -1,0 +1,3 @@
+{"urlkey":"com,example)/about","timestamp":"20261118093000","url":"https://www.example.com/about","mime":"text/html","status":"200"}
+{"urlkey":"com,example,dev)/build/bundle.js","timestamp":"20261119101500","url":"https://dev.example.com/build/bundle.js","mime":"application/javascript","status":"200"}
+{"urlkey":"com,example,www)/static/app.js","timestamp":"20261119101600","url":"https://www.example.com/static/app.js","mime":"application/javascript","status":"200"}

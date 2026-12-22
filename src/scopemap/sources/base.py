@@ -190,7 +190,7 @@ class SourceHttp:
                 reason="rate_limited" if status == 429 else "unavailable",
                 status=status,
                 retry_after=asked,
-                wait=wait,
+                wait=0.0 if gave_up else wait,
                 attempt=attempt,
                 gave_up=gave_up,
             )

@@ -1,0 +1,41 @@
+[
+ {
+  "issuer_ca_id": 1,
+  "issuer_name": "C=XX, O=Example Test CA, CN=Example Test CA 1",
+  "common_name": "www.example.com",
+  "name_value": "www.example.com\nexample.com",
+  "id": 1001,
+  "not_before": "2026-10-01T00:00:00",
+  "not_after": "2026-12-30T00:00:00"
+ },
+ {
+  "issuer_ca_id": 1,
+  "common_name": "api.example.com",
+  "name_value": "api.example.com",
+  "id": 1002
+ },
+ {
+  "issuer_ca_id": 1,
+  "common_name": "*.dev.example.com",
+  "name_value": "*.dev.example.com\ndev.example.com",
+  "id": 1003
+ },
+ {
+  "issuer_ca_id": 1,
+  "common_name": "shop.example.com",
+  "name_value": "shop.example.com\nstatus.example.com",
+  "id": 1004
+ },
+ {
+  "issuer_ca_id": 1,
+  "common_name": "vpn.corp.example.com",
+  "name_value": "vpn.corp.example.com\nmail.example.com",
+  "id": 1005
+ },
+ {
+  "issuer_ca_id": 1,
+  "common_name": "legacy.example.com",
+  "name_value": "legacy.example.com\npostmaster@example.com",
+  "id": 1006
+ }
+]

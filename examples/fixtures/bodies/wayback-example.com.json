@@ -1,0 +1,26 @@
+[
+ [
+  "original"
+ ],
+ [
+  "http://www.example.com:80/"
+ ],
+ [
+  "https://www.example.com/static/app.js"
+ ],
+ [
+  "https://www.example.com/static/vendor.js?v=3"
+ ],
+ [
+  "https://www.example.com/checkout"
+ ],
+ [
+  "https://shop.example.com/cart"
+ ],
+ [
+  "https://status.example.com/"
+ ],
+ [
+  "https://api.example.com/v2/openapi.json"
+ ]
+]

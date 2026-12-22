@@ -1,0 +1,39 @@
+{
+ "results": [
+  {
+   "task": {
+    "url": "https://login.example.com/sso",
+    "domain": "login.example.com",
+    "time": "2026-11-20T08:00:00.000Z"
+   },
+   "page": {
+    "url": "https://login.example.com/sso",
+    "domain": "login.example.com"
+   },
+   "_id": "00000000-0000-4000-8000-000000000001",
+   "sort": [
+    1763625600000,
+    "00000000-0000-4000-8000-000000000001"
+   ]
+  },
+  {
+   "task": {
+    "url": "http://example.com/",
+    "domain": "example.com",
+    "time": "2026-11-18T08:00:00.000Z"
+   },
+   "page": {
+    "url": "https://www.example.com/",
+    "domain": "www.example.com"
+   },
+   "_id": "00000000-0000-4000-8000-000000000002",
+   "sort": [
+    1763452800000,
+    "00000000-0000-4000-8000-000000000002"
+   ]
+  }
+ ],
+ "total": 2,
+ "took": 12,
+ "has_more": false
+}

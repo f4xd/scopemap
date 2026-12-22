@@ -1,0 +1,22 @@
+[
+ {
+  "id": "5001",
+  "tbs_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "dns_names": [
+   "www.example.com",
+   "cdn.example.com"
+  ],
+  "not_before": "2026-10-01T00:00:00Z",
+  "not_after": "2026-12-30T00:00:00Z"
+ },
+ {
+  "id": "5002",
+  "tbs_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "dns_names": [
+   "busy.example.com",
+   "ci.dev.example.com"
+  ],
+  "not_before": "2026-11-01T00:00:00Z",
+  "not_after": "2027-01-30T00:00:00Z"
+ }
+]

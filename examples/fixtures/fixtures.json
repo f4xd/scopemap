@@ -1,0 +1,625 @@
+{
+  "description": "A made-up estate on reserved example names. It is the whole world of the example run and of the end-to-end tests: every DNS lookup and HTTP request is answered from this file and nothing is sent anywhere.",
+  "dns": {
+    "example.com": {
+      "a": [
+        "192.0.2.1"
+      ],
+      "delay_ms": 20
+    },
+    "www.example.com": {
+      "a": [
+        "192.0.2.10"
+      ],
+      "aaaa": [
+        "2001:db8::10"
+      ],
+      "delay_ms": 25
+    },
+    "api.example.com": {
+      "cname": [
+        "api.edge.example.net"
+      ],
+      "a": [
+        "198.51.100.20"
+      ],
+      "delay_ms": 30
+    },
+    "cdn.example.com": {
+      "a": [
+        "192.0.2.40"
+      ],
+      "delay_ms": 20
+    },
+    "busy.example.com": {
+      "a": [
+        "192.0.2.50"
+      ],
+      "delay_ms": 20
+    },
+    "login.example.com": {
+      "a": [
+        "192.0.2.60"
+      ],
+      "delay_ms": 25
+    },
+    "intranet.example.com": {
+      "a": [
+        "192.0.2.61"
+      ],
+      "delay_ms": 25
+    },
+    "dev.example.com": {
+      "a": [
+        "192.0.2.30"
+      ],
+      "delay_ms": 20
+    },
+    "*.dev.example.com": {
+      "a": [
+        "192.0.2.30"
+      ],
+      "delay_ms": 20
+    },
+    "shop.example.com": {
+      "cname": [
+        "shop.vendor.example"
+      ],
+      "status": "nxdomain",
+      "delay_ms": 35
+    },
+    "mail.example.com": {
+      "delay_ms": 20
+    },
+    "app.example.org": {
+      "a": [
+        "198.51.100.5"
+      ],
+      "delay_ms": 25
+    },
+    "www.example.org": {
+      "a": [
+        "198.51.100.6"
+      ],
+      "delay_ms": 25
+    },
+    "api.example.net": {
+      "a": [
+        "198.51.100.30"
+      ],
+      "delay_ms": 30
+    }
+  },
+  "http": [
+    {
+      "url": "https://crt.sh/?q=%25.example.com&output=json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "body_file": "bodies/crtsh-example.com.json",
+      "delay_ms": 900
+    },
+    {
+      "url": "https://crt.sh/?q=%25.example.org&output=json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "body_file": "bodies/crtsh-example.org.json",
+      "delay_ms": 700
+    },
+    {
+      "url": "https://api.certspotter.com/v1/issuances?domain=example.com&include_subdomains=true&expand=dns_names",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "body_file": "bodies/certspotter-example.com-1.json",
+      "delay_ms": 300
+    },
+    {
+      "url": "https://api.certspotter.com/v1/issuances?domain=example.com&include_subdomains=true&expand=dns_names&after=5002",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "body": "[]",
+      "delay_ms": 250
+    },
+    {
+      "url": "https://api.certspotter.com/v1/issuances?domain=example.org&include_subdomains=true&expand=dns_names",
+      "sequence": [
+        {
+          "status": 429,
+          "headers": {
+            "content-type": "application/json",
+            "retry-after": "4"
+          },
+          "body": "{\"code\": \"rate_limited\", \"message\": \"slow down\"}",
+          "delay_ms": 150
+        },
+        {
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": "[]",
+          "delay_ms": 250
+        }
+      ]
+    },
+    {
+      "url": "https://web.archive.org/cdx/search/cdx?url=example.com&matchType=domain&output=json&fl=original&collapse=urlkey&limit=5000",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "body_file": "bodies/wayback-example.com.json",
+      "delay_ms": 1200
+    },
+    {
+      "url": "https://web.archive.org/cdx/search/cdx?url=example.org&matchType=domain&output=json&fl=original&collapse=urlkey&limit=5000",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "body_file": "bodies/wayback-example.org.json",
+      "delay_ms": 800
+    },
+    {
+      "url": "https://web.archive.org/cdx/search/cdx?url=api.example.net&matchType=host&output=json&fl=original&collapse=urlkey&limit=5000",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "body_file": "bodies/wayback-api.example.net.json",
+      "delay_ms": 500
+    },
+    {
+      "url": "https://index.commoncrawl.org/collinfo.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "body_file": "bodies/commoncrawl-collinfo.json",
+      "delay_ms": 400
+    },
+    {
+      "url": "https://index.commoncrawl.org/CC-MAIN-2026-48-index?url=example.com&matchType=domain&output=json&fl=url&limit=5000",
+      "headers": {
+        "content-type": "text/x-ndjson"
+      },
+      "body_file": "bodies/commoncrawl-example.com.ndjson",
+      "delay_ms": 1500
+    },
+    {
+      "url": "https://index.commoncrawl.org/CC-MAIN-2026-48-index?url=example.org&matchType=domain&output=json&fl=url&limit=5000",
+      "status": 404,
+      "headers": {
+        "content-type": "application/json"
+      },
+      "body": "{\"message\": \"No Captures found for: example.org\"}",
+      "delay_ms": 600
+    },
+    {
+      "url": "https://index.commoncrawl.org/CC-MAIN-2026-48-index?url=api.example.net&matchType=host&output=json&fl=url&limit=5000",
+      "status": 404,
+      "headers": {
+        "content-type": "application/json"
+      },
+      "body": "{\"message\": \"No Captures found for: api.example.net\"}",
+      "delay_ms": 600
+    },
+    {
+      "url": "https://urlscan.io/api/v1/search?q=page.domain%3Aexample.com&size=100",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "body_file": "bodies/urlscan-example.com.json",
+      "delay_ms": 350
+    },
+    {
+      "url": "https://urlscan.io/api/v1/search?q=page.domain%3Aexample.org&size=100",
+      "error": "read_timeout",
+      "delay_ms": 3000
+    },
+    {
+      "url": "https://urlscan.io/api/v1/search?q=page.domain%3Aapi.example.net&size=100",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "body": "{\"results\": [], \"total\": 0, \"took\": 3, \"has_more\": false}",
+      "delay_ms": 300
+    },
+    {
+      "url": "https://example.com/",
+      "status": 301,
+      "headers": {
+        "location": "https://www.example.com/",
+        "server": "ExampleServer/2.4"
+      },
+      "delay_ms": 90,
+      "tls": {
+        "names": [
+          "example.com",
+          "www.example.com"
+        ],
+        "subject": "example.com",
+        "issuer": "Example Test CA 1"
+      }
+    },
+    {
+      "url": "http://example.com/",
+      "status": 301,
+      "headers": {
+        "location": "https://example.com/",
+        "server": "ExampleServer/2.4"
+      },
+      "delay_ms": 70
+    },
+    {
+      "url": "https://www.example.com/",
+      "headers": {
+        "content-type": "text/html; charset=utf-8",
+        "server": "ExampleServer/2.4",
+        "x-powered-by": "ExampleFramework 7"
+      },
+      "body_file": "bodies/www-home.html",
+      "gzip": true,
+      "delay_ms": 180,
+      "tls": {
+        "names": [
+          "www.example.com",
+          "example.com"
+        ],
+        "subject": "www.example.com",
+        "issuer": "Example Test CA 1"
+      }
+    },
+    {
+      "url": "http://www.example.com/",
+      "status": 301,
+      "headers": {
+        "location": "https://www.example.com/",
+        "server": "ExampleServer/2.4"
+      },
+      "delay_ms": 70
+    },
+    {
+      "url": "https://www.example.com/favicon.png",
+      "headers": {
+        "content-type": "image/png"
+      },
+      "body_base64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+      "delay_ms": 60,
+      "tls": {
+        "names": [
+          "www.example.com",
+          "example.com"
+        ],
+        "subject": "www.example.com",
+        "issuer": "Example Test CA 1"
+      }
+    },
+    {
+      "url": "https://api.example.com/",
+      "status": 401,
+      "headers": {
+        "content-type": "application/json",
+        "server": "example-gateway",
+        "www-authenticate": "Bearer realm=\"api\""
+      },
+      "body": "{\"error\": \"authentication required\"}",
+      "delay_ms": 110,
+      "tls": {
+        "names": [
+          "api.example.com"
+        ],
+        "subject": "api.example.com",
+        "issuer": "Example Test CA 1"
+      }
+    },
+    {
+      "url": "http://api.example.com/",
+      "error": "connect",
+      "delay_ms": 40
+    },
+    {
+      "url": "https://cdn.example.com/",
+      "headers": {
+        "content-type": "text/plain",
+        "server": "ExampleCDN",
+        "via": "1.1 cache-7 (ExampleCDN)",
+        "x-cache": "HIT"
+      },
+      "body": "ok\n",
+      "delay_ms": 50,
+      "tls": {
+        "names": [
+          "cdn.example.com",
+          "*.cdn.example.com"
+        ],
+        "subject": "cdn.example.com",
+        "issuer": "Example Test CA 1"
+      }
+    },
+    {
+      "url": "http://cdn.example.com/",
+      "status": 301,
+      "headers": {
+        "location": "https://cdn.example.com/",
+        "server": "ExampleCDN"
+      },
+      "delay_ms": 40
+    },
+    {
+      "url": "https://cdn.example.com/favicon.ico",
+      "status": 404,
+      "headers": {
+        "content-type": "text/plain"
+      },
+      "body": "not found\n",
+      "delay_ms": 60
+    },
+    {
+      "url": "https://busy.example.com/",
+      "sequence": [
+        {
+          "status": 429,
+          "headers": {
+            "content-type": "text/plain",
+            "retry-after": "3"
+          },
+          "body": "slow down\n",
+          "delay_ms": 80,
+          "tls": {
+            "names": [
+              "busy.example.com"
+            ],
+            "subject": "busy.example.com",
+            "issuer": "Example Test CA 1"
+          }
+        },
+        {
+          "headers": {
+            "content-type": "text/html; charset=utf-8",
+            "server": "ExampleServer/2.4"
+          },
+          "body_file": "bodies/busy-home.html",
+          "delay_ms": 140,
+          "tls": {
+            "names": [
+              "busy.example.com"
+            ],
+            "subject": "busy.example.com",
+            "issuer": "Example Test CA 1"
+          }
+        }
+      ]
+    },
+    {
+      "url": "http://busy.example.com/",
+      "error": "connect_timeout",
+      "delay_ms": 5000
+    },
+    {
+      "url": "https://busy.example.com/favicon.ico",
+      "status": 404,
+      "headers": {
+        "content-type": "text/plain"
+      },
+      "body": "not found\n",
+      "delay_ms": 60
+    },
+    {
+      "url": "https://login.example.com/",
+      "status": 302,
+      "headers": {
+        "location": "https://sso.example.net/auth?client=example-shop",
+        "server": "ExampleServer/2.4"
+      },
+      "delay_ms": 100,
+      "tls": {
+        "names": [
+          "login.example.com",
+          "intranet.example.com"
+        ],
+        "subject": "login.example.com",
+        "issuer": "Example Test CA 1"
+      }
+    },
+    {
+      "url": "http://login.example.com/",
+      "status": 301,
+      "headers": {
+        "location": "https://login.example.com/",
+        "server": "ExampleServer/2.4"
+      },
+      "delay_ms": 70
+    },
+    {
+      "url": "https://intranet.example.com/",
+      "headers": {
+        "content-type": "text/html; charset=utf-8",
+        "server": "ExampleServer/2.2"
+      },
+      "body_file": "bodies/intranet-home.html",
+      "delay_ms": 160,
+      "tls": {
+        "names": [
+          "intranet.example.com",
+          "db.example.com"
+        ],
+        "subject": "intranet.example.com",
+        "issuer": "intranet.example.com",
+        "verify_error": "self-signed certificate",
+        "not_before": "2024-05-01",
+        "not_after": "2034-05-01"
+      }
+    },
+    {
+      "url": "http://intranet.example.com/",
+      "error": "connect",
+      "delay_ms": 40
+    },
+    {
+      "url": "https://intranet.example.com/favicon.ico",
+      "status": 404,
+      "headers": {
+        "content-type": "text/plain"
+      },
+      "body": "not found\n",
+      "delay_ms": 60,
+      "tls": {
+        "names": [
+          "intranet.example.com",
+          "db.example.com"
+        ],
+        "subject": "intranet.example.com",
+        "issuer": "intranet.example.com",
+        "verify_error": "self-signed certificate"
+      }
+    },
+    {
+      "url": "https://dev.example.com/",
+      "headers": {
+        "content-type": "text/html; charset=utf-8",
+        "server": "ExampleServer/2.4",
+        "x-powered-by": "ExampleFramework 8-beta"
+      },
+      "body_file": "bodies/dev-home.html",
+      "delay_ms": 120,
+      "tls": {
+        "names": [
+          "*.dev.example.com",
+          "dev.example.com"
+        ],
+        "subject": "dev.example.com",
+        "issuer": "Example Test CA 1"
+      }
+    },
+    {
+      "url": "http://dev.example.com/",
+      "status": 301,
+      "headers": {
+        "location": "https://dev.example.com/"
+      },
+      "delay_ms": 60
+    },
+    {
+      "url": "https://dev.example.com/favicon.ico",
+      "status": 404,
+      "headers": {
+        "content-type": "text/plain"
+      },
+      "body": "not found\n",
+      "delay_ms": 60
+    },
+    {
+      "url": "https://ci.dev.example.com/",
+      "headers": {
+        "content-type": "text/html; charset=utf-8",
+        "server": "ExampleServer/2.4",
+        "x-powered-by": "ExampleFramework 8-beta"
+      },
+      "body_file": "bodies/dev-home.html",
+      "delay_ms": 120,
+      "tls": {
+        "names": [
+          "*.dev.example.com",
+          "dev.example.com"
+        ],
+        "subject": "dev.example.com",
+        "issuer": "Example Test CA 1"
+      }
+    },
+    {
+      "url": "http://ci.dev.example.com/",
+      "status": 301,
+      "headers": {
+        "location": "https://ci.dev.example.com/"
+      },
+      "delay_ms": 60
+    },
+    {
+      "url": "https://ci.dev.example.com/favicon.ico",
+      "status": 404,
+      "headers": {
+        "content-type": "text/plain"
+      },
+      "body": "not found\n",
+      "delay_ms": 60
+    },
+    {
+      "url": "https://app.example.org/",
+      "headers": {
+        "content-type": "text/html; charset=utf-8",
+        "server": "ExampleServer/2.4"
+      },
+      "body_file": "bodies/app-home.html",
+      "delay_ms": 150,
+      "tls": {
+        "names": [
+          "app.example.org"
+        ],
+        "subject": "app.example.org",
+        "issuer": "Example Test CA 1"
+      }
+    },
+    {
+      "url": "http://app.example.org/",
+      "status": 301,
+      "headers": {
+        "location": "https://app.example.org/"
+      },
+      "delay_ms": 60
+    },
+    {
+      "url": "https://app.example.org/favicon.ico",
+      "headers": {
+        "content-type": "image/x-icon"
+      },
+      "body_base64": "AAABAAEAAQEAAAEAIAAwAAAAFgAAACgAAAABAAAAAgAAAAEAIAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAD/////AAAAAA==",
+      "delay_ms": 60
+    },
+    {
+      "url": "https://www.example.org/",
+      "status": 503,
+      "headers": {
+        "content-type": "text/plain",
+        "server": "ExampleServer/2.4"
+      },
+      "body": "service unavailable\n",
+      "delay_ms": 90,
+      "tls": {
+        "names": [
+          "www.example.org"
+        ],
+        "subject": "www.example.org",
+        "issuer": "Example Test CA 1"
+      }
+    },
+    {
+      "url": "https://api.example.net/",
+      "headers": {
+        "content-type": "application/json",
+        "server": "example-gateway"
+      },
+      "body": "{\"service\": \"example-api\", \"docs\": \"/v1/docs\"}",
+      "delay_ms": 110,
+      "tls": {
+        "names": [
+          "api.example.net"
+        ],
+        "subject": "api.example.net",
+        "issuer": "Example Test CA 1"
+      }
+    },
+    {
+      "url": "http://api.example.net/",
+      "error": "connect",
+      "delay_ms": 40
+    },
+    {
+      "url": "https://api.example.net/favicon.ico",
+      "status": 404,
+      "headers": {
+        "content-type": "text/plain"
+      },
+      "body": "not found\n",
+      "delay_ms": 60
+    }
+  ]
+}
