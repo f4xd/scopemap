@@ -67,39 +67,46 @@
       "type": "object",
       "properties": {
         "name": {
-          "type": "string"
+          "type": "string",
+          "description": "Name of the programme."
         },
         "include": {
           "type": "array",
           "items": {
             "type": "string"
-          }
+          },
+          "description": "Include entries, normalised."
         },
         "exclude": {
           "type": "array",
           "items": {
             "type": "string"
-          }
+          },
+          "description": "Exclude entries, normalised."
         },
         "requests_per_second": {
           "type": "number",
-          "exclusiveMinimum": 0
+          "exclusiveMinimum": 0,
+          "description": "Most requests a second to one host."
         },
         "concurrency": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1,
+          "description": "Most requests in flight for the programme."
         },
         "user_agent": {
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "description": "The programme's user agent, or null for the tool's default."
         },
         "header_names": {
           "type": "array",
           "items": {
             "type": "string"
-          }
+          },
+          "description": "Names of the extra request headers. Their values are never written."
         }
       },
       "required": [
@@ -117,7 +124,8 @@
       "type": "object",
       "properties": {
         "url": {
-          "type": "string"
+          "type": "string",
+          "description": "The URL that was requested."
         },
         "status": {
           "type": [
@@ -143,7 +151,8 @@
             "loop",
             "unsupported_scheme",
             "invalid_location"
-          ]
+          ],
+          "description": "Why the chain was not followed further."
         },
         "url": {
           "type": [
@@ -170,25 +179,29 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "description": "Why the certificate was not trusted."
         },
         "version": {
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "description": "TLS version of the connection."
         },
         "subject": {
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "description": "Subject common name."
         },
         "issuer": {
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "description": "Issuer common name or organisation."
         },
         "names": {
           "type": "array",
@@ -201,13 +214,15 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "description": "First day of validity."
         },
         "not_after": {
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "description": "Last day of validity."
         },
         "sha256": {
           "type": [
@@ -234,7 +249,8 @@
       "type": "object",
       "properties": {
         "url": {
-          "type": "string"
+          "type": "string",
+          "description": "The URL the icon was fetched from."
         },
         "mmh3": {
           "type": "integer",
@@ -242,11 +258,13 @@
         },
         "sha256": {
           "type": "string",
-          "pattern": "^[0-9a-f]{64}$"
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "SHA-256 of the icon."
         },
         "bytes": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Size of the icon in bytes."
         }
       },
       "required": [
@@ -271,10 +289,12 @@
           "const": "run.start"
         },
         "tool": {
-          "type": "string"
+          "type": "string",
+          "description": "Name of the tool that wrote the stream."
         },
         "version": {
-          "type": "string"
+          "type": "string",
+          "description": "Version of the tool."
         },
         "stream": {
           "const": 1,
@@ -321,20 +341,23 @@
         },
         "sha256": {
           "type": "string",
-          "pattern": "^[0-9a-f]{64}$"
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "SHA-256 of the scope file."
         },
         "programmes": {
           "type": "array",
           "minItems": 1,
           "items": {
             "$ref": "#/$defs/programme"
-          }
+          },
+          "description": "The programmes of the scope file, in file order."
         },
         "warnings": {
           "type": "array",
           "items": {
             "type": "string"
-          }
+          },
+          "description": "Things in the scope file worth a second look, such as a wildcard over a whole top-level domain."
         }
       },
       "required": [
@@ -360,7 +383,8 @@
           "const": "source.start"
         },
         "source": {
-          "type": "string"
+          "type": "string",
+          "description": "Name of the passive source."
         },
         "query": {
           "type": "string",
@@ -399,10 +423,12 @@
           "const": "source.result"
         },
         "source": {
-          "type": "string"
+          "type": "string",
+          "description": "Name of the passive source."
         },
         "query": {
-          "type": "string"
+          "type": "string",
+          "description": "The domain or host the source was asked about."
         },
         "names": {
           "type": "integer",
@@ -450,10 +476,12 @@
           "const": "source.error"
         },
         "source": {
-          "type": "string"
+          "type": "string",
+          "description": "Name of the passive source."
         },
         "query": {
-          "type": "string"
+          "type": "string",
+          "description": "The domain or host the source was asked about."
         },
         "error": {
           "enum": [
@@ -464,7 +492,8 @@
             "invalid_response",
             "refused",
             "internal"
-          ]
+          ],
+          "description": "What kind of failure it was."
         },
         "status": {
           "type": [
@@ -474,7 +503,8 @@
           "description": "HTTP status, when there was one."
         },
         "detail": {
-          "type": "string"
+          "type": "string",
+          "description": "A short explanation. It never contains a key or a header value."
         }
       },
       "required": [
@@ -502,12 +532,14 @@
           "const": "source.skipped"
         },
         "source": {
-          "type": "string"
+          "type": "string",
+          "description": "Name of the passive source."
         },
         "reason": {
           "enum": [
             "no_api_key"
-          ]
+          ],
+          "description": "Why it was not asked."
         }
       },
       "required": [
@@ -532,10 +564,12 @@
           "const": "name.found"
         },
         "name": {
-          "type": "string"
+          "type": "string",
+          "description": "The name or address, normalised."
         },
         "in_scope": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Whether the scope file allows requests to it."
         },
         "programme": {
           "type": [
@@ -573,17 +607,20 @@
           "const": "name.skipped"
         },
         "name": {
-          "type": "string"
+          "type": "string",
+          "description": "The name or address, normalised."
         },
         "reason": {
           "enum": [
             "not_listed",
             "excluded",
             "depth_limit"
-          ]
+          ],
+          "description": "not_listed: no include entry matches. excluded: an exclude entry matches. depth_limit: in scope, but found too late in an active run to be mapped."
         },
         "source": {
-          "type": "string"
+          "type": "string",
+          "description": "Where the name was first seen."
         }
       },
       "required": [
@@ -609,7 +646,8 @@
           "const": "dns.resolved"
         },
         "name": {
-          "type": "string"
+          "type": "string",
+          "description": "The in-scope name that was looked up."
         },
         "status": {
           "enum": [
@@ -619,13 +657,15 @@
             "servfail",
             "timeout",
             "error"
-          ]
+          ],
+          "description": "ok: it has addresses. nodata: it exists without addresses. nxdomain: it does not exist. servfail, timeout and error: the lookup failed."
         },
         "addresses": {
           "type": "array",
           "items": {
             "type": "string"
-          }
+          },
+          "description": "A and AAAA records, IPv4 first."
         },
         "cname": {
           "type": "array",
@@ -664,19 +704,22 @@
           "const": "dns.wildcard"
         },
         "domain": {
-          "type": "string"
+          "type": "string",
+          "description": "The domain that answers for any name under it."
         },
         "addresses": {
           "type": "array",
           "items": {
             "type": "string"
-          }
+          },
+          "description": "Addresses the random names resolved to."
         },
         "cname": {
           "type": "array",
           "items": {
             "type": "string"
-          }
+          },
+          "description": "The CNAME chain the random names resolved through."
         }
       },
       "required": [
@@ -702,13 +745,16 @@
           "const": "http.probed"
         },
         "url": {
-          "type": "string"
+          "type": "string",
+          "description": "The URL that was probed: scheme, host and /."
         },
         "host": {
-          "type": "string"
+          "type": "string",
+          "description": "The host that was probed."
         },
         "programme": {
-          "type": "string"
+          "type": "string",
+          "description": "The programme that owns the host."
         },
         "status": {
           "type": [
@@ -721,7 +767,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "description": "URL of the last request that was sent."
         },
         "chain": {
           "type": "array",
@@ -745,13 +792,15 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "description": "The page title, cleaned and cut to 200 characters."
         },
         "server": {
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "description": "The Server header of the last response."
         },
         "headers": {
           "type": "object",
@@ -764,7 +813,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "description": "The Content-Type header of the last response."
         },
         "tls": {
           "oneOf": [
@@ -774,7 +824,8 @@
             {
               "$ref": "#/$defs/tls"
             }
-          ]
+          ],
+          "description": "The certificate the probed host presented, for https URLs."
         },
         "favicon": {
           "oneOf": [
@@ -784,7 +835,8 @@
             {
               "$ref": "#/$defs/favicon"
             }
-          ]
+          ],
+          "description": "The hashes of the icon, when one was fetched."
         },
         "scripts": {
           "type": "integer",
@@ -807,7 +859,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "description": "A short explanation of the error."
         }
       },
       "required": [
@@ -846,13 +899,15 @@
           "const": "cname.candidate"
         },
         "name": {
-          "type": "string"
+          "type": "string",
+          "description": "The in-scope name."
         },
         "cname": {
           "type": "array",
           "items": {
             "type": "string"
-          }
+          },
+          "description": "Its CNAME chain, in order."
         },
         "target": {
           "type": "string",
@@ -861,10 +916,12 @@
         "reason": {
           "enum": [
             "target_nxdomain"
-          ]
+          ],
+          "description": "Why it is a candidate."
         },
         "review": {
-          "const": "manual"
+          "const": "manual",
+          "description": "Always manual: the tool does nothing with a candidate."
         }
       },
       "required": [
@@ -892,26 +949,30 @@
           "const": "ratelimit.backoff"
         },
         "host": {
-          "type": "string"
+          "type": "string",
+          "description": "The host that is left alone."
         },
         "kind": {
           "enum": [
             "target",
             "source"
-          ]
+          ],
+          "description": "target: a host in scope. source: a passive source."
         },
         "reason": {
           "enum": [
             "rate_limited",
             "unavailable",
             "transport_error"
-          ]
+          ],
+          "description": "rate_limited: status 429. unavailable: status 503, or 502 or 504 from a source. transport_error: the request failed in transit and is tried again."
         },
         "status": {
           "type": [
             "integer",
             "null"
-          ]
+          ],
+          "description": "The HTTP status, when there was one."
         },
         "retry_after": {
           "type": [
@@ -927,7 +988,8 @@
         },
         "attempt": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1,
+          "description": "How many times in a row this has happened with the host."
         },
         "gave_up": {
           "type": "boolean",
@@ -965,26 +1027,31 @@
           "enum": [
             "passive",
             "active"
-          ]
+          ],
+          "description": "The mode of the run."
         },
         "status": {
           "enum": [
             "complete",
             "interrupted",
             "failed"
-          ]
+          ],
+          "description": "How the run ended."
         },
         "duration_ms": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Length of the run in milliseconds."
         },
         "names_in_scope": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Names seen that are in scope."
         },
         "names_out_of_scope": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Names seen that are out of scope."
         },
         "not_touched": {
           "type": "integer",
@@ -993,59 +1060,73 @@
         },
         "urls_in_scope": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "description": "URLs known on hosts in scope."
         },
         "js_urls": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Of those, JavaScript URLs."
         },
         "sources_ok": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Questions a passive source answered."
         },
         "sources_failed": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Questions a passive source failed to answer."
         },
         "source_requests": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Requests sent to passive sources."
         },
         "dns_lookups": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Names sent to the resolver, the random names for wildcard detection included."
         },
         "resolved": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Names with at least one address."
         },
         "unresolved": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Names that were looked up and have no address."
         },
         "wildcard_domains": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Domains found to answer for any name."
         },
         "cname_candidates": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Dangling CNAME candidates."
         },
         "probed": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "description": "URLs probed."
         },
         "responded": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "description": "URLs that answered with a status."
         },
         "target_requests": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Requests sent to hosts in scope, every attempt counted. Always 0 in passive mode."
         },
         "backoffs": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Number of ratelimit.backoff events."
         }
       },
       "required": [

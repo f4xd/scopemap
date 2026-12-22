@@ -210,7 +210,10 @@ class Gate:
 
     async def get(self, url: str, *, max_body: int | None = None) -> Fetched:
         """GET one URL on an in-scope host. Raises FetchError when no response arrives."""
-        target = httpx.URL(url)
+        try:
+            target = httpx.URL(url)
+        except httpx.InvalidURL as exc:
+            raise FetchError("other", "the URL cannot be used") from exc
         host = target.raw_host.decode("ascii", "replace")
         decision = self._scope.check(host)
         programme = decision.programme

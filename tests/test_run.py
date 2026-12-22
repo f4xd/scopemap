@@ -588,10 +588,17 @@ def test_runs_are_reproducible() -> None:
     assert first.snapshot == again.snapshot
     other_seed = run_example(active=True, seed=8)
     assert [e["t"] for e in other_seed.events] != [e["t"] for e in first.events]
-    assert other_seed.snapshot.names == first.snapshot.names
+
+    # Another seed changes the jitter, and so the timing, but not what is found.
+    def found(ran: Any) -> dict[str, tuple[bool, list[str]]]:
+        return {row.name: (row.in_scope, sorted(row.sources)) for row in ran.snapshot.names}
+
+    assert found(other_seed) == found(first)
+    assert other_seed.snapshot.http == first.snapshot.http
+    assert other_seed.snapshot.dns == first.snapshot.dns
 
 
-def test_an_interrupted_run_keeps_what_it_found() -> None:
+def test_an_interrupted_run_keeps_what_it_found_and_sends_nothing_more() -> None:
     world = FixtureWorld.load(FIXTURES)
 
     async def main() -> tuple[Runner, list[Any]]:
@@ -610,6 +617,12 @@ def test_an_interrupted_run_keeps_what_it_found() -> None:
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
+        # Nothing is left running: on the same loop, with time passing, not
+        # one more request or lookup goes out.
+        sent, lookups = len(world.sent), len(world.lookups)
+        await asyncio.sleep(300.0)
+        assert (len(world.sent), len(world.lookups)) == (sent, lookups)
+        assert len(asyncio.all_tasks()) == 1
         return runner, seen
 
     runner, events = run_virtual(main())
@@ -621,13 +634,6 @@ def test_an_interrupted_run_keeps_what_it_found() -> None:
     assert events[-1]["status"] == "interrupted"
     assert 0 < len(snapshot.http) < 24
     assert len(snapshot.names_in_scope()) >= 14
-    sent = len(world.sent)
-
-    async def later() -> None:
-        await asyncio.sleep(60)
-
-    run_virtual(later())
-    assert len(world.sent) == sent
 
 
 def test_a_bug_that_reaches_out_of_scope_stops_the_run(monkeypatch: pytest.MonkeyPatch) -> None:

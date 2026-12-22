@@ -150,7 +150,12 @@ class SourceHttp:
         accept: tuple[int, ...] = (200,),
     ) -> SourceResponse:
         """GET a URL on one of the source's hosts and return the whole (bounded) body."""
-        target = httpx.URL(url, params=dict(params)) if params else httpx.URL(url)
+        try:
+            target = httpx.URL(url, params=dict(params)) if params else httpx.URL(url)
+        except httpx.InvalidURL as exc:
+            raise SourceError(
+                "invalid_response", "the source named a URL that cannot be used"
+            ) from exc
         attempt = 0
         redirects = 0
         while True:

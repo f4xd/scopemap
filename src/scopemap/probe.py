@@ -7,15 +7,16 @@ recorded and not requested.
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any
 from urllib.parse import urljoin, urlsplit
 
 from scopemap.favicon import Favicon, hash_favicon
 from scopemap.gate import REDIRECT_STATUSES, FetchError, Gate
 from scopemap.htmlparse import Page, decode_body, is_html, parse_page
+from scopemap.once import Once
 from scopemap.scope import Scope
 from scopemap.text import clean_optional, clean_text
 from scopemap.tls import TlsInfo
@@ -139,16 +140,12 @@ class Prober:
         self._scope = scope
         self._observer = observer if observer is not None else lambda url, source: None
         self._max_redirects = max_redirects
-        self._pages: dict[str, asyncio.Future[PageFacts]] = {}
-        self._icons: dict[str, asyncio.Future[Favicon | None]] = {}
+        self._pages: Once[PageFacts] = Once()
+        self._icons: Once[Favicon | None] = Once()
 
     async def page(self, url: str) -> PageFacts:
         """The facts of one URL, requested at most once in a run."""
-        pending = self._pages.get(url)
-        if pending is None:
-            pending = asyncio.ensure_future(self._load(url))
-            self._pages[url] = pending
-        return await asyncio.shield(pending)
+        return await self._pages.get(url, lambda: self._load(url))
 
     async def _load(self, url: str) -> PageFacts:
         try:
@@ -235,11 +232,7 @@ class Prober:
             parts = split_url(candidate)
             if parts is None or not self._scope.check(parts.host).in_scope:
                 continue
-            pending = self._icons.get(candidate)
-            if pending is None:
-                pending = asyncio.ensure_future(self._load_icon(candidate))
-                self._icons[candidate] = pending
-            icon = await asyncio.shield(pending)
+            icon = await self._icons.get(candidate, partial(self._load_icon, candidate))
             if icon is not None:
                 return icon
         return None

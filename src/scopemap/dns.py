@@ -7,7 +7,6 @@ up on its own.
 
 from __future__ import annotations
 
-import asyncio
 import ipaddress
 import random
 import string
@@ -26,6 +25,7 @@ import dns.rrset
 from scopemap.errors import OutOfScopeError, UsageError
 from scopemap.events import EventLog
 from scopemap.hostnames import parent_domains
+from scopemap.once import Once
 from scopemap.ratelimit import Throttle
 from scopemap.scope import Scope
 from scopemap.text import clean_text
@@ -190,7 +190,7 @@ class DnsMapper:
         self._rate = rate
         self._concurrency = concurrency
         self._wildcard_probes = wildcard_probes
-        self._wildcards: dict[str, asyncio.Future[Wildcard | None]] = {}
+        self._wildcards: Once[Wildcard | None] = Once()
         self.records: dict[str, DnsRecord] = {}
         self.wildcards: dict[str, Wildcard] = {}
 
@@ -243,11 +243,7 @@ class DnsMapper:
         return False
 
     async def _wildcard_of(self, domain: str) -> Wildcard | None:
-        pending = self._wildcards.get(domain)
-        if pending is None:
-            pending = asyncio.ensure_future(self._detect_wildcard(domain))
-            self._wildcards[domain] = pending
-        return await asyncio.shield(pending)
+        return await self._wildcards.get(domain, lambda: self._detect_wildcard(domain))
 
     async def _detect_wildcard(self, domain: str) -> Wildcard | None:
         addresses: list[str] = []

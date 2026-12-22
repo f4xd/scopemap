@@ -15,7 +15,7 @@ from typing import Any, TextIO
 
 from scopemap._meta import HOMEPAGE, NAME, VERSION
 from scopemap.diff import Diff, compare, render_text
-from scopemap.errors import UsageError
+from scopemap.errors import OutOfScopeError, UsageError
 from scopemap.events import EventLog, schema_text
 from scopemap.export import js_urls, render_urls
 from scopemap.fixtures import FixtureError, FixtureWorld
@@ -285,6 +285,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_USAGE
     except (FixtureError, StateError, OSError) as exc:
         _err(f"error: {exc}")
+        return EXIT_ERROR
+    except OutOfScopeError as exc:
+        # The last-line check fired. Nothing was sent, and the run stops here.
+        _err(f"internal error: {exc}. Nothing was sent to it. Please report this as a bug.")
         return EXIT_ERROR
     except KeyboardInterrupt:
         _err("interrupted")
