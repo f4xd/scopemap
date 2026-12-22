@@ -190,6 +190,7 @@ class DnsMapper:
         self._rate = rate
         self._concurrency = concurrency
         self._wildcard_probes = wildcard_probes
+        self._lookups: Once[DnsRecord] = Once()
         self._wildcards: Once[Wildcard | None] = Once()
         self.records: dict[str, DnsRecord] = {}
         self.wildcards: dict[str, Wildcard] = {}
@@ -205,18 +206,16 @@ class DnsMapper:
             return await self._resolver.resolve(name)
 
     async def lookup(self, name: str) -> DnsRecord:
-        """Resolve one in-scope name once, and record what was learnt."""
-        known = self.records.get(name)
-        if known is not None:
-            return known
+        """Resolve one in-scope name, once however many ask, and record what was learnt."""
+        return await self._lookups.get(name, lambda: self._lookup(name))
+
+    async def _lookup(self, name: str) -> DnsRecord:
         answer = await self._ask(name)
         wildcard = False
         if answer.status == "ok" or answer.cname:
             wildcard = await self._matches_wildcard(answer)
         dangling = answer.status == "nxdomain" and bool(answer.cname)
         record = DnsRecord(answer=answer, wildcard=wildcard, dangling=dangling)
-        if name in self.records:
-            return self.records[name]
         self.records[name] = record
         self._events.dns_resolved(
             name=name,

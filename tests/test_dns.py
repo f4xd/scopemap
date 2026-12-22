@@ -361,3 +361,26 @@ def test_lookups_are_cached_and_paced() -> None:
     # One name and two wildcard probes at four lookups a second.
     assert len(world.lookups) == 3
     assert elapsed == 0.5
+
+
+def test_a_name_asked_about_twice_at_once_is_looked_up_once() -> None:
+    world = FixtureWorld(dns={"www.example.com": {"a": ["192.0.2.10"], "delay_ms": 500}})
+
+    async def main() -> list[Any]:
+        import asyncio
+
+        events, seen = new_events()
+        mapper = DnsMapper(
+            world.resolver(),
+            conformance_scope(),
+            events,
+            Throttle(jitter=0.0),
+            rng=random.Random(1),
+        )
+        records = await asyncio.gather(*(mapper.lookup("www.example.com") for _ in range(4)))
+        assert all(record is records[0] for record in records)
+        return seen
+
+    events = run_virtual(main())
+    assert world.lookups.count("www.example.com") == 1
+    assert len(of_type(events, "dns.resolved")) == 1
