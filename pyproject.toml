@@ -25,7 +25,6 @@ dependencies = [
     "cryptography>=44",
     "dnspython>=2.7",
     "httpx>=0.28,<1",
-    "idna>=3.7",
     "pyyaml>=6.0.2",
 ]
 

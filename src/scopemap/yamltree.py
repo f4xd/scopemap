@@ -1,18 +1,19 @@
 """A YAML document as it was written.
 
-The scope reference fixes more than what a file says. A value that one YAML
-version reads as a string and another as a boolean or a number is an error
-until it is quoted; numbers are written plainly; anchors, aliases, tags, merge
-keys and second documents are not allowed. None of that can be seen once a
+The scope reference fixes more than what a file says. A string stands in
+quotes unless it is a plain word that no YAML version could read as anything
+else; numbers are written plainly; anchors, aliases, tags, merge keys, block
+scalars and second documents are not allowed. None of that can be seen once a
 YAML loader has turned the text into Python values, so this module stops one
 step earlier: it gives a tree of mappings, lists and scalars in which every
-scalar still knows whether it was quoted.
+scalar still knows how it was written.
 """
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from typing import Literal
 
 import yaml
 
@@ -24,21 +25,37 @@ from scopemap.text import clean_text
 # scanner, which slows down with every level, never gets to see the rest.
 MAX_DEPTH = 16
 
-# YAML 1.1 ends a line at these three characters and YAML 1.2 does not. After
-# a "#" that decides whether the rest of the line is still a comment, so the
-# same file would hold one more entry for a YAML 1.1 reader than for a YAML 1.2
-# reader. No rule of the reference speaks of them; a file that holds one is
-# refused here, because nothing else keeps it from meaning two things.
-_LINE_BREAK_IN_YAML_1_1_ONLY = re.compile("[\x85\N{LINE SEPARATOR}\N{PARAGRAPH SEPARATOR}]")
+# Rule 25: besides tab, line feed and carriage return the file holds no control
+# character, and no line or paragraph separator. YAML 1.1 ends a line at some
+# of these and YAML 1.2 does not, which after a "#" decides whether the rest
+# of the line is still a comment.
+_NOT_ALLOWED_ANYWHERE = re.compile(
+    "[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\N{LINE SEPARATOR}\N{PARAGRAPH SEPARATOR}]"
+)
+
+# Rule 19: what may stand without quotes where a string is expected.
+_PLAIN_WORD = re.compile(r"[A-Za-z][A-Za-z0-9._-]*")
+_RESERVED_WORDS = frozenset({"y", "n", "yes", "no", "on", "off", "true", "false", "null"})
+
+Style = Literal["plain", "quoted", "block"]
 
 
 @dataclass(frozen=True, slots=True)
 class Scalar:
-    """One value as written: its text, and whether it stood there without quotes."""
+    """One value as written: its text, in which style, and whether on one line.
+
+    The style is "plain" for a value without quotes, "quoted" for one in single
+    or double quotes and "block" for a block scalar (| or >).
+    """
 
     text: str
-    plain: bool
+    style: Style
     line: int
+    one_line: bool = True
+
+    @property
+    def plain(self) -> bool:
+        return self.style == "plain"
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,70 +91,35 @@ class TreeError(Exception):
         super().__init__("; ".join(self.problems))
 
 
-# What an unquoted scalar can be other than a string, in YAML 1.1 or YAML 1.2.
-# The patterns follow the two type sets (the YAML 1.1 type repository and the
-# YAML 1.2 core schema) and are read generously: a word that any common YAML
-# reader takes for one of these is not a word that every reader takes for a
-# string, and rule 19 of the scope reference asks for it to be quoted.
-_NULL = re.compile(r"~|null|Null|NULL|")
-_BOOLEAN = re.compile(
-    r"y|Y|yes|Yes|YES|n|N|no|No|NO|true|True|TRUE|false|False|FALSE|on|On|ON|off|Off|OFF"
-)
-_NUMBER = re.compile(
-    r"""
-      [-+]?0b[01_]+                                    # binary
-    | [-+]?0o?[0-7_]+                                  # octal: 010 in YAML 1.1, 0o10 in YAML 1.2
-    | [-+]?0x[0-9a-fA-F_]+                             # hexadecimal
-    | [-+]?[0-9][0-9_]*(?::[0-5]?[0-9])+(?:\.[0-9_]*)? # sexagesimal: 1:30
-    | [-+]?(?:[0-9][0-9_]*(?:\.[0-9_]*)?|\.[0-9][0-9_]*)(?:[eE][-+]?[0-9]+)?  # decimal
-    | [-+]?\.(?:inf|Inf|INF)
-    | [-+]?\.(?:nan|NaN|NAN)
-    """,
-    re.VERBOSE,
-)
-_DATE = re.compile(
-    r"""
-    [0-9]{4}-[0-9]{1,2}-[0-9]{1,2}
-    (?:
-        (?:[Tt]|[ \t]+)[0-9]{1,2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]*)?
-        (?:[ \t]*(?:Z|[-+][0-9]{1,2}(?::[0-9]{2})?))?
-    )?
-    """,
-    re.VERBOSE,
-)
-# YAML 1.1 reads these two as a merge key and as a "value" sign.
-_SIGNS = frozenset({"<<", "="})
+def is_plain_word(text: str) -> bool:
+    """True for text that rule 19 lets stand without quotes where a string is expected.
+
+    A plain word starts with an ASCII letter and goes on with ASCII letters,
+    digits, dots, hyphens and underscores. Nine words are left out in every
+    capitalisation, because a YAML reader may take them for a boolean or a null.
+    """
+    return _PLAIN_WORD.fullmatch(text) is not None and text.lower() not in _RESERVED_WORDS
 
 
-def reads_as(text: str) -> str | None:
-    """What YAML 1.1 or YAML 1.2 makes of an unquoted scalar, when that is not a string."""
-    if _NULL.fullmatch(text):
-        return "a null"
-    if _BOOLEAN.fullmatch(text):
-        return "a boolean"
-    if _NUMBER.fullmatch(text):
-        return "a number"
-    if _DATE.fullmatch(text):
-        return "a date"
-    if text in _SIGNS:
-        return "a sign of its own"
-    return None
+def is_reserved_word(text: str) -> bool:
+    """True for one of the nine words that rule 19 never lets stand unquoted."""
+    return text.lower() in _RESERVED_WORDS
 
 
 def read_tree(text: str) -> Node | None:
     """Parse one YAML document into a tree. None for a document with nothing in it.
 
     Raises TreeError for text that is not YAML, and for YAML with an anchor,
-    an alias, a tag, a merge key, a key given twice or a second document. Text
-    that YAML 1.1 and YAML 1.2 split into lines differently is refused as well.
+    an alias, a tag, a merge key, a key given twice or a second document. A
+    character that rule 25 keeps out of the file is refused before any parsing.
     """
-    found = _LINE_BREAK_IN_YAML_1_1_ONLY.search(text)
+    found = _NOT_ALLOWED_ANYWHERE.search(text)
     if found is not None:
         line = text.count("\n", 0, found.start()) + 1
         raise TreeError(
             [
-                f"line {line}: the character U+{ord(found.group()):04X} ends a line in YAML 1.1 "
-                "and not in YAML 1.2, so the file could be read in two ways; remove it"
+                f"line {line}: the character U+{ord(found.group()):04X} is not allowed "
+                "anywhere in the file, comments included"
             ]
         )
     problems: list[str] = []
@@ -160,10 +142,11 @@ def read_tree(text: str) -> Node | None:
                 documents += 1
             elif isinstance(event, yaml.AliasEvent):
                 problems.append(f"line {line}: an alias (*{event.anchor}) is not allowed")
-                place(Scalar("", True, line))
+                place(Scalar("", "plain", line))
             elif isinstance(event, yaml.ScalarEvent):
                 _refuse_extras(event, line, problems)
-                place(Scalar(event.value, event.style is None, line))
+                last = event.end_mark.line + 1 if event.end_mark is not None else line
+                place(Scalar(event.value, _style(event.style), line, last == line))
             elif isinstance(event, yaml.SequenceStartEvent | yaml.MappingStartEvent):
                 _refuse_extras(event, line, problems)
                 if len(still_open) == MAX_DEPTH:
@@ -182,6 +165,12 @@ def read_tree(text: str) -> Node | None:
     if problems:
         raise TreeError(problems)
     return root
+
+
+def _style(written: str | None) -> Style:
+    if written is None:
+        return "plain"
+    return "block" if written in ("|", ">") else "quoted"
 
 
 def _refuse_extras(

@@ -118,17 +118,19 @@ def test_a_refused_scope_file_lists_what_to_fix_and_repeats_no_header_value(
         problems = [line[4:] for line in run_cli.err.splitlines() if line.startswith("  - ")]
         assert problems == [
             "unsupported version 1.0 (this tool reads version 1, written as a bare 1)",
-            "programmes[0].name: unquoted yes is read by YAML as a boolean; put it in quotes",
+            "programmes[0].name: unquoted yes is a word YAML may read as something else; put it "
+            "in quotes",
             "programmes[0].include[1]: pattern '::ffff:192.0.2.1' is an IPv4-mapped IPv6 "
             "address; write the IPv4 address, 192.0.2.1",
-            "programmes[0].request.user_agent: is not quoted, and YAML reads it as a number; "
-            "put it in quotes",
+            "programmes[0].request.user_agent: the unquoted value is not a plain word (ASCII "
+            "letters, digits, dots, hyphens and underscores, starting with a letter); put it in "
+            "quotes",
             "programmes[0].request.headers: the value of 'X-Research' may only hold printable "
             "ASCII characters and tabs",
             "programmes[0].request.headers: header 'Expect' is refused (the HTTP client owns "
             "it, or it changes how the connection behaves)",
-            "programmes[0].request.rate_limit.concurrency: must be a positive whole number in "
-            "plain digits, such as 4, got 010",
+            "programmes[0].request.rate_limit.concurrency: must be a whole number from 1 to 1000 "
+            "in plain digits, such as 4, got 010",
         ]
         assert f"scope file {bad}: 7 problems" in run_cli.err
         for kept_out in ("placeholder-value", "X-Injected", "20261222"):

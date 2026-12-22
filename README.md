@@ -100,7 +100,7 @@ scopemap run --scope examples/scope.yaml --fixtures examples/fixtures --virtual-
 ## Scope file reference
 
 The format is shared with the JavaScript analyzer and fixed by
-[docs/scope-file.md](docs/scope-file.md), which is the reference: 22 rules, written so
+[docs/scope-file.md](docs/scope-file.md), which is the reference: 25 rules, written so
 that a file means the same thing to both tools. The shared cases in
 [tests/scope-cases.json](tests/scope-cases.json) are part of this test suite, which runs
 all four lists of them. In short:
@@ -129,6 +129,10 @@ programmes:
 
 - Hosts are compared case-insensitively in their ASCII (IDNA) form, without port and
   without a trailing dot (rule 1).
+- A host is matched as it is written. White space is not trimmed and a name that is not
+  ASCII is not converted: such a host is never in scope. Neither is an IPv4 address in
+  any notation but four decimal parts without leading zeros (`127.1`, `0x7f.0.0.1`,
+  `010.0.0.1`, `3221225985`) (rule 24).
 - `*.example.com` matches `a.example.com` and `a.b.example.com`, not `example.com`. The
   wildcard is only allowed as the whole leftmost label (rule 2).
 - A host is in scope when an include entry of a programme matches and no exclude entry
@@ -157,6 +161,11 @@ programmes:
   that is not written with its network address, such as `192.0.2.1/28` (rule 10); an
   IPv4-mapped IPv6 address or range, square brackets around an address, a netmask after
   the slash (`/255.255.255.0`) and `*.` in front of an IP address (rule 18).
+- Entries are ASCII. For a name with other letters, write its `xn--` form; a label that
+  starts with `xn--` is compared as written and is not decoded or checked. A host name
+  has at most 253 characters, in labels of 1 to 63 letters, digits, hyphens and
+  underscores that neither begin nor end with a hyphen, and its last label is not all
+  digits (rule 23).
 - Header names are HTTP tokens, and two names that differ only in case are duplicates
   (rules 13 and 17).
 - Headers that spoof origin or identity are refused: `X-Forwarded-For`,
@@ -169,24 +178,29 @@ programmes:
 - A header value and the user agent hold printable ASCII characters and tabs only. They
   are not empty and do not begin or end with a space or a tab (rule 16). A line break in
   a value would be a second header, and it cannot get in.
-- `requests_per_second` is a positive number and may be fractional. `concurrency` is a
-  positive whole number (rule 14).
-- The file is UTF-8 and at most 1 MiB (rule 22).
+- `requests_per_second` is a number above zero and at most 1000, and may have up to
+  three decimals. `concurrency` is a whole number from 1 to 1000 (rules 14 and 20).
+- The file is UTF-8 and at most 1 MiB (rule 22). Besides tab, line feed and carriage
+  return it holds no control character, and no U+2028 or U+2029, in comments either. A
+  byte order mark at the very start is accepted (rule 25).
 
 ### How values are written
 
 YAML versions disagree about what some unquoted words mean, and the reference does not
 let a file depend on that.
 
-- Where the format expects a string (a name, an entry, a header name or value, the user
-  agent), put it in quotes, or write a plain word that every YAML version reads as a
-  string, such as `example.com`. Unquoted `yes`, `no`, `on`, `off`, `true`, `null`, `~`,
-  `010`, `1e3`, `1:30` and `2026-01-01` are errors, because YAML 1.1 or YAML 1.2 reads
-  them as a boolean, a null, a number or a date (rule 19).
+- A string (a name, an entry, a header name or value, the user agent) stands on one
+  line, in single or double quotes or as a plain word. A plain word starts with an ASCII
+  letter and goes on with ASCII letters, digits, dots, hyphens and underscores, such as
+  `example.com`, and it is not `y`, `n`, `yes`, `no`, `on`, `off`, `true`, `false` or
+  `null` in any capitalisation. Everything else is quoted: numbers, dates, addresses
+  such as `192.0.2.1` and `2001:db8::1`, wildcards, and values with spaces or
+  punctuation. Block scalars (`|` and `>`) are errors (rule 19).
 - Numbers are written plainly and never quoted: `version: 1`, `requests_per_second: 2`
-  or `0.5`, `concurrency: 4`. A sign, an exponent, a leading zero, an underscore,
-  hexadecimal, octal or sexagesimal notation, `.inf` and `.nan` are errors, and so are
-  `1.0` for the version and `3.0` for the concurrency (rule 20).
+  or `0.5`, `concurrency: 4`. A rate has at most four digits before the point and three
+  after it, a concurrency at most four digits. A sign, an exponent, a leading zero, an
+  underscore, hexadecimal, octal or sexagesimal notation, `.inf` and `.nan` are errors,
+  and so are `1.0` for the version and `3.0` for the concurrency (rule 20).
 - Anchors, aliases, tags, merge keys and a second YAML document are errors. So is a
   `request`, `headers` or `rate_limit` key with nothing after it (rule 21).
 
@@ -201,22 +215,14 @@ status 2. A message names a header and never repeats its value.
 
 ### Where the reference says nothing
 
-The reference does not say what a host name is. This reader refuses an entry that
-cannot name a host: an empty label (`a..example.com`), a label longer than 63 characters
-or a name longer than 253, a label that begins or ends with a hyphen, a character that
-no host name has, a name that ends in a number without being an IPv4 address (`127.1`,
-`0x7f.0.0.1`, `example.123`) and an IPv6 zone (`fe80::1%eth0`). A mistyped exclusion
-would otherwise load and exclude nothing. It also refuses a `requests_per_second` or a
-`concurrency` with so many digits that it is no longer a number a computer can hold,
-which would be no limit at all.
+Two kinds of entry are refused although no rule names them. One is a name whose last
+label is a hexadecimal number (`0x7f.0.0.0x1`): rule 23 only asks that the last label is
+not all digits, but some resolvers read such a name as an address. The other is an IPv6
+address with a zone (`fe80::1%eth0`), which names an interface of this machine. Neither
+is ever in scope as a host either.
 
-It refuses a file that holds one of the three characters that end a line in YAML 1.1
-and not in YAML 1.2 (U+0085, U+2028, U+2029). After a `#` such a character decides
-whether the rest of the line is still a comment, so the file would list one more entry
-for one reader than for the other.
-
-An entry written in capitals, with a trailing dot or in its Unicode form
-(`bücher.example`) is accepted and compared in its ASCII form, as rule 1 says of hosts.
+The keys of the format itself (`version`, `include` and the rest) may be written in
+quotes, so a file written as JSON loads.
 
 Address ranges decide scope and nothing else: the tool never sweeps a range. A single
 address listed in `include` is mapped in active mode like a listed host name.

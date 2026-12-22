@@ -2,7 +2,9 @@
 
 Every host the tool handles goes through parse_host() before it is compared
 with the scope, stored or used in a request, so that the form that was checked
-is the form that is used.
+is the form that is used. A host is taken as it is written (rules 23 and 24 of
+the scope reference): nothing is trimmed, nothing is converted from Unicode,
+and an IPv4 address in any notation but the usual one is no host at all.
 """
 
 from __future__ import annotations
@@ -10,8 +12,6 @@ from __future__ import annotations
 import ipaddress
 import re
 from dataclasses import dataclass
-
-import idna
 
 MAX_HOST_LENGTH = 253
 
@@ -52,7 +52,7 @@ class InvalidHostError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class Host:
-    """A normalised host: lower-case ASCII (IDNA) name or canonical IP text."""
+    """A normalised host: lower-case ASCII name or canonical IP text."""
 
     name: str
     ip: IPAddress | None = None
@@ -130,13 +130,17 @@ def _ipv6(text: str) -> Host:
 def parse_host(raw: str, *, allow_port: bool = True) -> Host:
     """Normalise a host as the scope rules require.
 
-    Case is folded, a trailing dot and a port are dropped, and non-ASCII names
-    are converted to their IDNA form. Raises InvalidHostError for anything that
-    is not a plain host name or IP address.
+    Case is folded and a trailing dot and a port are dropped. Nothing else is
+    changed: white space is not trimmed, a name that is not ASCII is not
+    converted, and a label that starts with xn-- is kept as it is written,
+    neither decoded nor checked. Raises InvalidHostError for anything that is
+    not a plain host name or IP address.
     """
-    text = raw.strip()
+    text = raw
     if not text:
         raise InvalidHostError("empty host")
+    if not text.isascii():
+        raise InvalidHostError(f"host {raw!r} is not ASCII (write the xn-- form of the name)")
     if _FORBIDDEN.search(text):
         raise InvalidHostError(f"invalid character in host {raw!r}")
 
@@ -160,13 +164,7 @@ def parse_host(raw: str, *, allow_port: bool = True) -> Host:
         text, _, port = text.partition(":")
         _check_port(port)
 
-    text = text.lower()
-    if not text.isascii():
-        try:
-            text = idna.encode(text, uts46=True).decode("ascii")
-        except idna.IDNAError as exc:
-            raise InvalidHostError(f"not a valid internationalised name: {raw!r}") from exc
-    text = text.removesuffix(".")
+    text = text.lower().removesuffix(".")
     if not text or len(text) > MAX_HOST_LENGTH:
         raise InvalidHostError(f"empty or over-long host {raw!r}")
 
@@ -176,8 +174,11 @@ def parse_host(raw: str, *, allow_port: bool = True) -> Host:
             raise InvalidHostError(f"invalid label {label!r} in host {raw!r}")
 
     if _NUMERIC_LABEL.fullmatch(labels[-1]):
-        # A name that ends in a number is an IPv4 address or nothing. This
-        # keeps short and hexadecimal address forms from passing as names.
+        # A name that ends in a number is an IPv4 address in four decimal parts
+        # or nothing (rules 23 and 24): no other notation of an address passes
+        # as a name, and none is translated. Rule 23 speaks of a last label of
+        # digits; a hexadecimal one is held to the same, because resolvers that
+        # read 0x7f.0.0.1 as an address read 0x7f.0.0.0x1 as one too.
         try:
             address = ipaddress.IPv4Address(text)
         except ValueError as exc:

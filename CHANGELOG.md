@@ -4,11 +4,12 @@
 
 First version.
 
-- Scope file, version 1: loaded by the 22 rules of the shared reference and held to its
+- Scope file, version 1: loaded by the 25 rules of the shared reference and held to its
   conformance cases, matching by name and by address, per-programme user agent, headers
   and rate limit. The file is read as it was written, because the reference also fixes
-  which words may stand without quotes and how numbers are written. The tool does not
-  run without one.
+  which words may stand without quotes and how numbers are written. A host is matched
+  as it is written: nothing is trimmed and nothing is converted. The tool does not run
+  without one.
 - Passive sources behind one interface: crt.sh, Cert Spotter, the Wayback Machine,
   Common Crawl, urlscan.io and, with a key, VirusTotal.
 - Active mode behind `--active`: DNS with wildcard detection, HTTP probing with

@@ -16,7 +16,7 @@ from tests.support import EXAMPLE_SCOPE, EXAMPLES, FIXTURES, REPO
 
 # docs/scope-file.md is a verbatim copy of the reference shared with the
 # JavaScript analyzer. Change it in both repositories, then update this hash.
-SCOPE_REFERENCE_SHA256 = "7e3a16f9938490c181a603e291e7253c2c9d305f8cfbb940f02dcc924e583a3d"
+SCOPE_REFERENCE_SHA256 = "94333e73fe28faa433dabef8a4fb43030c3325802832aabfabfe49a38d219ff2"
 
 RESERVED_SUFFIXES = (
     ".example.com",

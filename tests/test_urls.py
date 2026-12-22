@@ -22,7 +22,7 @@ USERINFO = ":".join(["someone", "placeholder"])
         ("https://www.example.com/a#section", "https://www.example.com/a"),
         ("https://www.example.com/a?x=1&y=2#z", "https://www.example.com/a?x=1&y=2"),
         ("  https://www.example.com/a  ", "https://www.example.com/a"),
-        ("https://b\xfccher.example/", "https://xn--bcher-kva.example/"),
+        ("https://XN--Bcher-KVA.example/", "https://xn--bcher-kva.example/"),
         ("https://www.example.com/caf\xe9?q=\xfc", "https://www.example.com/caf%C3%A9?q=%C3%BC"),
         ("https://www.example.com/a%20b", "https://www.example.com/a%20b"),
         ("http://[2001:DB8::1]:8080/x", "http://[2001:db8::1]:8080/x"),
@@ -61,6 +61,12 @@ def test_normalise_url(raw: str, expected: str) -> None:
         "https://127.1/",
         "https://www.example.com/" + "a" * 2100,
         "https://*.example.com/",
+        # A host that is not ASCII is not converted: the URL is left alone.
+        "https://b\xfccher.example/",
+        "https://www\N{IDEOGRAPHIC FULL STOP}example.com/",
+        "https://3221225985/",
+        "https://0xc0.0.2.1/",
+        "https://192.0.2.01/",
     ],
 )
 def test_unacceptable_urls(raw: str) -> None:

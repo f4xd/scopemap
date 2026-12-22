@@ -140,6 +140,47 @@
       "host": "[::ffff:192.0.2.1]:8443",
       "in_scope": true,
       "programme": "alpha"
+    },
+    {
+      "host": " example.com",
+      "in_scope": false
+    },
+    {
+      "host": "example.com ",
+      "in_scope": false
+    },
+    {
+      "host": "exa mple.com",
+      "in_scope": false
+    },
+    {
+      "host": "3221225985",
+      "in_scope": false
+    },
+    {
+      "host": "0xc0.0.2.1",
+      "in_scope": false
+    },
+    {
+      "host": "192.0.2.01",
+      "in_scope": false
+    },
+    {
+      "host": "192.0.513",
+      "in_scope": false
+    },
+    {
+      "host": "0300.0.2.1",
+      "in_scope": false
+    },
+    {
+      "host": "bücher.example.com",
+      "in_scope": false
+    },
+    {
+      "host": "www.EXAMPLE.com.",
+      "in_scope": true,
+      "programme": "alpha"
     }
   ],
   "invalid_files": [
@@ -450,6 +491,134 @@
     {
       "why": "name with a control character",
       "scope": "version: 1\nprogrammes:\n  - name: \"a\\x07b\"\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "unquoted name of two words",
+      "scope": "version: 1\nprogrammes:\n  - name: a b\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "unquoted name with punctuation",
+      "scope": "version: 1\nprogrammes:\n  - name: a#b\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "unquoted name with a comma",
+      "scope": "version: 1\nprogrammes:\n  - name: a,b\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "unquoted name that is a dot",
+      "scope": "version: 1\nprogrammes:\n  - name: .\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "unquoted name with a non-ASCII letter",
+      "scope": "version: 1\nprogrammes:\n  - name: é\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "unquoted name that is an equals sign",
+      "scope": "version: 1\nprogrammes:\n  - name: =\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "unquoted name that is a merge sign",
+      "scope": "version: 1\nprogrammes:\n  - name: <<\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "unquoted name that starts with a digit",
+      "scope": "version: 1\nprogrammes:\n  - name: 0:30\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "unquoted name that looks like a loose date",
+      "scope": "version: 1\nprogrammes:\n  - name: 2026-1-1\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "unquoted name that looks like a signed octal number",
+      "scope": "version: 1\nprogrammes:\n  - name: +0o7\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "unquoted name with digits and an underscore",
+      "scope": "version: 1\nprogrammes:\n  - name: 09_\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "reserved word in another capitalisation",
+      "scope": "version: 1\nprogrammes:\n  - name: yES\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "reserved word ON",
+      "scope": "version: 1\nprogrammes:\n  - name: ON\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "reserved word y",
+      "scope": "version: 1\nprogrammes:\n  - name: y\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "reserved word N",
+      "scope": "version: 1\nprogrammes:\n  - name: N\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "name as a literal block scalar",
+      "scope": "version: 1\nprogrammes:\n  - name: |\n      block\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "name as a folded block scalar",
+      "scope": "version: 1\nprogrammes:\n  - name: >-\n      folded\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "unquoted IPv4 entry",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [192.0.2.1]\n"
+    },
+    {
+      "why": "non-ASCII entry",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"bücher.example\"]\n"
+    },
+    {
+      "why": "entry with a full-width digit",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"０.example.com\"]\n"
+    },
+    {
+      "why": "rate with hundreds of digits",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      rate_limit: { requests_per_second: 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 }\n"
+    },
+    {
+      "why": "rate above 1000",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      rate_limit: { requests_per_second: 1001 }\n"
+    },
+    {
+      "why": "rate just above 1000",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      rate_limit: { requests_per_second: 1000.001 }\n"
+    },
+    {
+      "why": "rate with four decimals",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      rate_limit: { requests_per_second: 0.0001 }\n"
+    },
+    {
+      "why": "rate of zero with decimals",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      rate_limit: { requests_per_second: 0.000 }\n"
+    },
+    {
+      "why": "concurrency with hundreds of digits",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      rate_limit: { concurrency: 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 }\n"
+    },
+    {
+      "why": "concurrency above 1000",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      rate_limit: { concurrency: 1001 }\n"
+    },
+    {
+      "why": "concurrency of twenty digits",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      rate_limit: { concurrency: 99999999999999999999 }\n"
+    },
+    {
+      "why": "raw next-line character in a comment",
+      "scope": "# note  - x\nversion: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "raw line separator in a comment",
+      "scope": "# note x\nversion: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "raw control character in a comment",
+      "scope": "# note\u0001\nversion: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "raw next-line character after an entry",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include:\n      - \"example.com\" # c      - \"*.example.net\"\n"
     }
   ],
   "redirects": [
@@ -501,6 +670,42 @@
     {
       "why": "name with spaces inside",
       "scope": "version: 1\nprogrammes:\n  - name: \"Example programme 2026\"\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "xn-- label that does not decode",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"xn--a.example\"]\n"
+    },
+    {
+      "why": "underscore in a label",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"a_b.example.com\"]\n"
+    },
+    {
+      "why": "largest rate and concurrency",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      rate_limit: { requests_per_second: 1000, concurrency: 1000 }\n"
+    },
+    {
+      "why": "smallest rate",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      rate_limit: { requests_per_second: 0.001, concurrency: 1 }\n"
+    },
+    {
+      "why": "rate with three decimals",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      rate_limit: { requests_per_second: 999.999 }\n"
+    },
+    {
+      "why": "byte order mark at the start",
+      "scope": "﻿version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "plain word with dots, hyphens and underscores",
+      "scope": "version: 1\nprogrammes:\n  - name: example_programme-2.v1\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "carriage return and line feed line ends",
+      "scope": "version: 1\r\nprogrammes:\r\n  - name: a\r\n    include: [\"example.com\"]\r\n"
+    },
+    {
+      "why": "single-label names",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"localhost\", \"com\"]\n"
     }
   ]
 }

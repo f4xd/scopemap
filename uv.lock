@@ -876,7 +876,6 @@ dependencies = [
     { name = "cryptography" },
     { name = "dnspython" },
     { name = "httpx" },
-    { name = "idna" },
     { name = "pyyaml" },
 ]
 
@@ -896,7 +895,6 @@ requires-dist = [
     { name = "cryptography", specifier = ">=44" },
     { name = "dnspython", specifier = ">=2.7" },
     { name = "httpx", specifier = ">=0.28,<1" },
-    { name = "idna", specifier = ">=3.7" },
     { name = "pyyaml", specifier = ">=6.0.2" },
 ]
 

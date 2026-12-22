@@ -16,8 +16,16 @@ from typing import Any
 
 import pytest
 
-from scopemap.scope import CLIENT_OWNED_HEADERS, SPOOFING_HEADERS, ScopeError, parse_scope
+from scopemap.scope import (
+    CLIENT_OWNED_HEADERS,
+    MAX_CONCURRENCY,
+    MAX_REQUESTS_PER_SECOND,
+    SPOOFING_HEADERS,
+    ScopeError,
+    parse_scope,
+)
 from scopemap.urls import split_url
+from scopemap.yamltree import is_plain_word, is_reserved_word
 
 CASES_FILE = Path(__file__).parent / "scope-cases.json"
 REFERENCE = Path(__file__).parent.parent / "docs" / "scope-file.md"
@@ -26,7 +34,7 @@ SCOPE = parse_scope(CASES["scope"])
 
 # The file is shared with the JavaScript analyzer and must stay identical in
 # both repositories. Change it in both places, then update this hash.
-SHARED_SHA256 = "9e0c25e81e308c41a7b761cab8199199791797b4142db6c575b56118db44fc3e"
+SHARED_SHA256 = "8e2f9d9ea256e5881ca49aa87b4a98e4244f16af14a38b52880134ae6647fdd0"
 
 
 def test_shared_cases_file_is_unchanged() -> None:
@@ -42,9 +50,9 @@ def test_every_list_of_cases_is_run() -> None:
         "valid_files",
         "redirects",
     }
-    assert len(CASES["match"]) == 31
-    assert len(CASES["invalid_files"]) == 77
-    assert len(CASES["valid_files"]) == 8
+    assert len(CASES["match"]) == 41
+    assert len(CASES["invalid_files"]) == 109
+    assert len(CASES["valid_files"]) == 17
     assert len(CASES["redirects"]) == 3
     # No file is expected to be both refused and accepted.
     assert not {case["scope"] for case in CASES["invalid_files"]} & {
@@ -74,7 +82,7 @@ def test_valid_file_loads(case: dict[str, Any]) -> None:
 
 def test_what_the_valid_files_mean() -> None:
     by_reason = {case["why"]: parse_scope(case["scope"]) for case in CASES["valid_files"]}
-    assert len(by_reason) == 8
+    assert len(by_reason) == 17
     # None of them is odd enough for this tool to warn about.
     assert {scope.warnings for scope in by_reason.values()} == {()}
 
@@ -104,6 +112,30 @@ def test_what_the_valid_files_mean() -> None:
     assert punctuated.user_agent == "tool/1.0 (+https://example.org/contact; research)"
     assert punctuated.headers == (("X-Research", "handle_01; team=red, id=7"),)
     assert by_reason["name with spaces inside"].programmes[0].name == "Example programme 2026"
+
+    # An xn-- label is neither decoded nor checked. It is compared as written.
+    undecodable = by_reason["xn-- label that does not decode"]
+    assert [str(pattern) for pattern in undecodable.programmes[0].include] == ["xn--a.example"]
+    assert undecodable.check("XN--A.example").in_scope
+    assert by_reason["underscore in a label"].check("a_b.example.com").in_scope
+    names = by_reason["single-label names"]
+    assert names.check("localhost").in_scope
+    assert names.check("com").in_scope
+    assert not names.check("example.com").in_scope
+    assert names.seed_hosts() == ["localhost", "com"]
+
+    limit = by_reason["largest rate and concurrency"].programmes[0].request.rate_limit
+    assert (limit.requests_per_second, limit.concurrency) == (1000.0, 1000)
+    limit = by_reason["smallest rate"].programmes[0].request.rate_limit
+    assert (limit.requests_per_second, limit.concurrency) == (0.001, 1)
+    limit = by_reason["rate with three decimals"].programmes[0].request.rate_limit
+    assert limit.requests_per_second == 999.999
+
+    plain = by_reason["plain word with dots, hyphens and underscores"].programmes[0]
+    assert plain.name == "example_programme-2.v1"
+    for why in ("byte order mark at the start", "carriage return and line feed line ends"):
+        assert by_reason[why].check("example.com").in_scope
+        assert by_reason[why].programmes[0].name == "a"
 
 
 @pytest.mark.parametrize("case", CASES["redirects"], ids=lambda case: case["to"])
@@ -150,32 +182,59 @@ def test_the_refused_headers_are_exactly_those_the_reference_names() -> None:
     assert not spoofing & owned
 
 
-def test_the_reference_has_twenty_two_rules() -> None:
+def test_the_reference_has_twenty_five_rules() -> None:
     assert rule(16).startswith("A header value and the user agent hold printable ASCII")
-    assert rule(22).startswith("A programme name has 1 to 100 printable characters")
+    assert rule(19).startswith("A string (a name, an entry, a header name or value, the user")
+    assert rule(23).startswith("Entries are ASCII.")
+    assert rule(25).startswith("Besides tab, line feed and carriage return")
     text = REFERENCE.read_text(encoding="utf-8")
-    assert re.search(r"^23\. ", text, re.M) is None
+    assert re.search(r"^26\. ", text, re.M) is None
 
 
-def test_the_examples_in_rule_19_are_refused_without_quotes_and_taken_with_them() -> None:
+def quoted_in(text: str) -> list[str]:
+    """What a rule of the reference gives in backticks."""
     tick = chr(96)
-    examples = re.findall(f"{tick}([^{tick}]+){tick}", rule(19).split("Examples:")[1])
-    assert examples == [
-        "yes",
-        "no",
-        "on",
-        "off",
-        "true",
-        "null",
-        "~",
-        "010",
-        "1e3",
-        "1:30",
-        "2026-01-01",
-    ]
-    for example in examples:
-        bare = f"version: 1\nprogrammes:\n  - name: {example}\n    include: ['example.com']\n"
+    return re.findall(f"{tick}([^{tick}]+){tick}", text)
+
+
+def test_the_reserved_words_are_the_ones_rule_19_names() -> None:
+    words = quoted_in(rule(19).split("read as something else:")[1].split("in any capital")[0])
+    assert words == ["y", "n", "yes", "no", "on", "off", "true", "false", "null"]
+    for word in words:
+        for spelling in (word, word.upper(), word.capitalize(), word[:-1] + word[-1].upper()):
+            assert is_reserved_word(spelling)
+            bare = f"version: 1\nprogrammes:\n  - name: {spelling}\n    include: ['x.test']\n"
+            with pytest.raises(ScopeError, match="put it in quotes"):
+                parse_scope(bare)
+            quoted = bare.replace(f"name: {spelling}", f"name: '{spelling}'")
+            assert parse_scope(quoted).programmes[0].name == spelling
+    # The two addresses the rule gives as examples of what must be quoted.
+    for address in quoted_in(rule(19).split("Everything else must be quoted")[1])[:2]:
+        assert address in ("192.0.2.1", "2001:db8::1")
+        assert not is_plain_word(address)
+        bare = f"version: 1\nprogrammes:\n  - name: a\n    include:\n      - {address}\n"
         with pytest.raises(ScopeError, match="put it in quotes"):
             parse_scope(bare)
-        quoted = bare.replace(f"name: {example}", f"name: '{example}'")
-        assert parse_scope(quoted).programmes[0].name == example
+        assert parse_scope(bare.replace(address, f'"{address}"')).check(address).in_scope
+
+
+def test_the_bounds_are_the_ones_rule_20_gives() -> None:
+    text = rule(20)
+    assert "greater than zero and at most 1000" in text
+    assert "from 1 to 1000" in text
+    assert (MAX_REQUESTS_PER_SECOND, MAX_CONCURRENCY) == (1000, 1000)
+
+
+def test_the_addresses_rule_24_names_are_never_in_scope() -> None:
+    everything = parse_scope(
+        "version: 1\nprogrammes:\n  - name: all\n    include: ['0.0.0.0/0', '*.com', 'com']\n"
+    )
+    examples = quoted_in(rule(24))
+    assert examples == ["127.1", "0x7f.0.0.1", "010.0.0.1", "3221225985"]
+    for example in examples:
+        decision = everything.check(example)
+        assert (decision.in_scope, decision.reason, decision.host) == (False, "invalid", None)
+        as_entry = f"version: 1\nprogrammes:\n  - name: a\n    include: ['{example}']\n"
+        with pytest.raises(ScopeError):
+            parse_scope(as_entry)
+    assert everything.check("127.0.0.1").in_scope

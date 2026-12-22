@@ -5,14 +5,13 @@ tools that read it must accept and refuse exactly the same files. Loading is
 strict on purpose: a typo must stop the run, not change what is in scope.
 The file is read as it was written (see yamltree), because the reference also
 fixes how a value may be written: which words may stand without quotes, and
-that numbers stand plainly.
+that numbers stand plainly and within bounds.
 """
 
 from __future__ import annotations
 
 import hashlib
 import ipaddress
-import math
 import re
 from collections import Counter
 from collections.abc import Iterator
@@ -22,7 +21,16 @@ from typing import Any, Literal
 
 from scopemap.hostnames import Host, InvalidHostError, format_ip, parse_host
 from scopemap.text import ELLIPSIS, clean_text
-from scopemap.yamltree import Map, Node, Scalar, Seq, TreeError, read_tree, reads_as
+from scopemap.yamltree import (
+    Map,
+    Node,
+    Scalar,
+    Seq,
+    TreeError,
+    is_plain_word,
+    is_reserved_word,
+    read_tree,
+)
 
 SCOPE_VERSION = 1
 MAX_SCOPE_BYTES = 1_048_576
@@ -30,6 +38,8 @@ MAX_NAME_LENGTH = 100
 
 DEFAULT_REQUESTS_PER_SECOND = 2.0
 DEFAULT_CONCURRENCY = 4
+MAX_REQUESTS_PER_SECOND = 1000
+MAX_CONCURRENCY = 1000
 
 # Refused by the shared reference because they spoof origin or identity.
 SPOOFING_HEADERS = frozenset(
@@ -71,9 +81,11 @@ _HEADER_NAME = re.compile(r"[!#$%&'*+\-.^_\x60|~0-9A-Za-z]+")
 # not empty and has no blank at either end. Nothing that passes can break out
 # of its header line.
 _HEADER_VALUE = re.compile(r"[\x21-\x7e](?:[\x20-\x7e\t]*[\x21-\x7e])?")
-# Rule 20: numbers stand in plain decimal digits.
-_RATE = re.compile(r"(?:0|[1-9][0-9]*)(?:\.[0-9]+)?")
-_COUNT = re.compile(r"0|[1-9][0-9]*")
+# Rule 20: numbers stand in plain decimal digits, without a leading zero. A
+# rate has at most four digits before the point and three after it, a
+# concurrency at most four digits.
+_RATE = re.compile(r"(?:0|[1-9][0-9]{0,3})(?:\.[0-9]{1,3})?")
+_COUNT = re.compile(r"[1-9][0-9]{0,3}")
 # Rule 22: the white space taken off both ends of a programme name. This is
 # what trim() removes in ECMAScript, so that both tools trim alike.
 _SURROUNDING = "".join(
@@ -367,30 +379,36 @@ def _written(node: Node) -> str:
 def _string(node: Node, where: str, problems: list[str], *, echo: bool = True) -> str | None:
     """The text at a place where the format expects a string (rule 19).
 
-    A quoted value is its text. An unquoted one is taken when every YAML
-    version reads it as a string, and is an error when YAML 1.1 or YAML 1.2
-    reads it as something else. Returns None after noting the problem. With
-    echo off the message does not repeat the value: header values are never
-    shown.
+    A string stands on one line, in single or double quotes or as a plain
+    word. Returns None after noting the problem. With echo off the message
+    does not repeat the value: header values are never shown.
     """
     if not isinstance(node, Scalar):
         problems.append(f"{where}: must be a string, not {_written(node)}")
         return None
-    if node.plain:
-        kind = reads_as(node.text)
-        if kind is not None:
-            if not node.text:
-                problems.append(f"{where}: has no value")
-            elif echo:
-                problems.append(
-                    f"{where}: unquoted {clean_text(node.text, 60)} is read by YAML as {kind}; "
-                    "put it in quotes"
-                )
-            else:
-                problems.append(
-                    f"{where}: is not quoted, and YAML reads it as {kind}; put it in quotes"
-                )
+    if node.style == "block":
+        problems.append(
+            f"{where}: a block scalar (| or >) is not allowed; write the value on one line, "
+            "in quotes"
+        )
+        return None
+    if not node.one_line:
+        problems.append(f"{where}: must be written on one line")
+        return None
+    if node.plain and not is_plain_word(node.text):
+        if not node.text:
+            problems.append(f"{where}: has no value")
             return None
+        shown = f"unquoted {clean_text(node.text, 60)}" if echo else "the unquoted value"
+        if is_reserved_word(node.text):
+            reason = "is a word YAML may read as something else"
+        else:
+            reason = (
+                "is not a plain word (ASCII letters, digits, dots, hyphens and underscores, "
+                "starting with a letter)"
+            )
+        problems.append(f"{where}: {shown} {reason}; put it in quotes")
+        return None
     return node.text
 
 
@@ -480,6 +498,10 @@ def parse_pattern(raw: str) -> Pattern:
     text = raw.strip()
     if not text or text != raw:
         raise ValueError(f"pattern {raw!r} is empty or has surrounding whitespace")
+    if not text.isascii():
+        raise ValueError(
+            f"pattern {raw!r} is not ASCII; for a name with other letters write its xn-- form"
+        )
     if "[" in text or "]" in text:
         raise ValueError(f"pattern {raw!r}: write the address bare, without square brackets")
     if "*" in text:
@@ -621,11 +643,12 @@ def _parse_rate_limit(node: Node, where: str, problems: list[str]) -> RateLimit:
     written = node.get("requests_per_second")
     if written is not None:
         digits = _digits(written, _RATE)
-        if digits is not None and _usable(digits):
+        if digits is not None and 0 < float(digits) <= MAX_REQUESTS_PER_SECOND:
             rate = float(digits)
         else:
             problems.append(
-                f"{where}.requests_per_second: must be a positive number in plain digits, such "
+                f"{where}.requests_per_second: must be a number from 0.001 to "
+                f"{MAX_REQUESTS_PER_SECOND} in plain digits, with at most three decimals, such "
                 f"as 2 or 0.5, got {_written(written)}"
             )
 
@@ -633,12 +656,12 @@ def _parse_rate_limit(node: Node, where: str, problems: list[str]) -> RateLimit:
     written = node.get("concurrency")
     if written is not None:
         digits = _digits(written, _COUNT)
-        if digits is not None and _usable(digits):
+        if digits is not None and int(digits) <= MAX_CONCURRENCY:
             concurrency = int(digits)
         else:
             problems.append(
-                f"{where}.concurrency: must be a positive whole number in plain digits, such "
-                f"as 4, got {_written(written)}"
+                f"{where}.concurrency: must be a whole number from 1 to {MAX_CONCURRENCY} in "
+                f"plain digits, such as 4, got {_written(written)}"
             )
     return RateLimit(requests_per_second=rate, concurrency=concurrency)
 
@@ -648,12 +671,3 @@ def _digits(node: Node, pattern: re.Pattern[str]) -> str | None:
     if isinstance(node, Scalar) and node.plain and pattern.fullmatch(node.text):
         return node.text
     return None
-
-
-def _usable(digits: str) -> bool:
-    """True for a number that is above zero and not too large to be a number at all.
-
-    Digits that no float can hold come out as infinity. As a rate that would
-    be no limit, and the reference gives no upper bound to stop at instead.
-    """
-    return 0 < float(digits) < math.inf
