@@ -117,6 +117,7 @@ def test_the_event_reference_is_generated_from_the_schema() -> None:
     spec.loader.exec_module(script)
     assert script.updated(README) == README, "run scripts/render_event_reference.py"
     assert script.render() in README
+    assert script.sample() in README
 
 
 def test_every_schema_field_has_a_description() -> None:
@@ -204,3 +205,13 @@ def test_every_command_and_option_in_the_readme_exists() -> None:
 def test_linked_files_exist(path: str) -> None:
     assert (REPO / path).is_file()
     assert path in README
+
+
+def test_the_sample_events_are_lines_of_the_recorded_run() -> None:
+    fence = TICK * 3
+    (block,) = re.findall(rf"{fence}json\n(.*?){fence}", README, re.S)
+    recorded = (REPO / "examples" / "recorded-run.jsonl").read_text(encoding="utf-8").splitlines()
+    sample = block.strip().splitlines()
+    assert len(sample) == 7
+    for line in sample:
+        assert line in recorded, line
