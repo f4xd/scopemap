@@ -17,7 +17,9 @@ MAX_TITLE = 200
 
 _HEADER_CHARSET = re.compile(r"charset\s*=\s*[\"']?([A-Za-z0-9_.:\-]+)", re.IGNORECASE)
 _META_CHARSET = re.compile(rb"<meta[^>]{0,200}?charset\s*=\s*[\"']?\s*([A-Za-z0-9_.:\-]+)", re.I)
-_LOOKS_LIKE_HTML = re.compile(rb"<\s*(?:!doctype\s+html|html|head|title|body)\b", re.IGNORECASE)
+_LOOKS_LIKE_HTML = re.compile(
+    rb"(?:\xef\xbb\xbf)?\s*<(?:!doctype\s+html|html|head|title|body|!--)", re.IGNORECASE
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,7 +33,7 @@ def is_html(content_type: str | None, body: bytes) -> bool:
     if content_type:
         lowered = content_type.lower()
         return "html" in lowered or "xml" in lowered
-    return _LOOKS_LIKE_HTML.search(body[:2048]) is not None
+    return _LOOKS_LIKE_HTML.match(body[:2048]) is not None
 
 
 def decode_body(body: bytes, content_type: str | None) -> str:

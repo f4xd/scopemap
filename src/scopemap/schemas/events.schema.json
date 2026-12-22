@@ -462,7 +462,8 @@
             "http_status",
             "rate_limited",
             "invalid_response",
-            "refused"
+            "refused",
+            "internal"
           ]
         },
         "status": {
@@ -799,7 +800,6 @@
             "tls",
             "protocol",
             "backed_off",
-            "too_large",
             "other"
           ]
         },
