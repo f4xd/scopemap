@@ -20,8 +20,11 @@ from scopemap.scope import (
     CLIENT_OWNED_HEADERS,
     MAX_CONCURRENCY,
     MAX_REQUESTS_PER_SECOND,
-    SPOOFING_HEADERS,
+    SPOOFING_ENDINGS,
+    SPOOFING_NAMES,
+    SPOOFING_PART,
     ScopeError,
+    is_spoofing_header,
     parse_scope,
 )
 from scopemap.urls import split_url
@@ -34,7 +37,7 @@ SCOPE = parse_scope(CASES["scope"])
 
 # The file is shared with the JavaScript analyzer and must stay identical in
 # both repositories. Change it in both places, then update this hash.
-SHARED_SHA256 = "8e2f9d9ea256e5881ca49aa87b4a98e4244f16af14a38b52880134ae6647fdd0"
+SHARED_SHA256 = "de189883914483c96c5efc819601029283ff0bcf251ad7538af1e8704e51d437"
 
 
 def test_shared_cases_file_is_unchanged() -> None:
@@ -50,9 +53,9 @@ def test_every_list_of_cases_is_run() -> None:
         "valid_files",
         "redirects",
     }
-    assert len(CASES["match"]) == 41
-    assert len(CASES["invalid_files"]) == 109
-    assert len(CASES["valid_files"]) == 17
+    assert len(CASES["match"]) == 65
+    assert len(CASES["invalid_files"]) == 149
+    assert len(CASES["valid_files"]) == 27
     assert len(CASES["redirects"]) == 3
     # No file is expected to be both refused and accepted.
     assert not {case["scope"] for case in CASES["invalid_files"]} & {
@@ -82,7 +85,7 @@ def test_valid_file_loads(case: dict[str, Any]) -> None:
 
 def test_what_the_valid_files_mean() -> None:
     by_reason = {case["why"]: parse_scope(case["scope"]) for case in CASES["valid_files"]}
-    assert len(by_reason) == 17
+    assert len(by_reason) == 27
     # None of them is odd enough for this tool to warn about.
     assert {scope.warnings for scope in by_reason.values()} == {()}
 
@@ -133,9 +136,40 @@ def test_what_the_valid_files_mean() -> None:
 
     plain = by_reason["plain word with dots, hyphens and underscores"].programmes[0]
     assert plain.name == "example_programme-2.v1"
-    for why in ("byte order mark at the start", "carriage return and line feed line ends"):
+    for why in (
+        "byte order mark at the start",
+        "carriage return and line feed line ends",
+        "byte order mark inside a comment",
+        "tab inside a comment",
+        "comment after a space",
+        "file written as JSON",
+    ):
         assert by_reason[why].check("example.com").in_scope
         assert by_reason[why].programmes[0].name == "a"
+
+    assert by_reason["tab inside a quoted user agent"].programmes[0].request.user_agent == "a\tb"
+    assert by_reason["hash inside a quoted name"].programmes[0].name == "a#c"
+    listed = by_reason["comment after a comma and a space"].programmes[0].include
+    assert [str(pattern) for pattern in listed] == ["example.com", "a.example"]
+    listed = (
+        by_reason["last label that only starts like a hexadecimal number"].programmes[0].include
+    )
+    assert [str(pattern) for pattern in listed] == ["a.0xg", "a.0x1g", "0x1f.example.com"]
+    resembling = by_reason["header names that only resemble refused ones"].programmes[0].request
+    assert [name for name, _ in resembling.headers] == [
+        "X-Zip",
+        "X-Membership",
+        "X-Hostname",
+        "X-Bug-Bounty",
+        "X-Address",
+    ]
+    # The longest name a wildcard may stand in front of has 253 characters, so
+    # no host under it is short enough to be a host.
+    (longest,) = by_reason["longest wildcard entry"].programmes[0].include
+    assert longest.kind == "wildcard"
+    assert longest.name is not None
+    assert len(longest.name) == 253
+    assert by_reason["longest wildcard entry"].check(f"a.{longest.name}").reason == "invalid"
 
 
 @pytest.mark.parametrize("case", CASES["redirects"], ids=lambda case: case["to"])
@@ -171,24 +205,29 @@ def rule(number: int) -> str:
 
 
 def test_the_refused_headers_are_exactly_those_the_reference_names() -> None:
-    tick = chr(96)
-    named = re.compile(f"{tick}([A-Za-z-]+){tick}")
-    spoofing = {name.lower() for name in named.findall(rule(7))}
-    owned = {name.lower() for name in named.findall(rule(13))}
-    assert spoofing == SPOOFING_HEADERS
+    # Rule 7 is a pattern: two names, a part, three endings, then eight more names.
+    named = quoted_in(rule(7))
+    assert len(named) == 14
+    assert named[:2] == ["Via", "Forwarded"]
+    assert named[2] == SPOOFING_PART
+    assert tuple(named[3:6]) == SPOOFING_ENDINGS
+    assert {name.lower() for name in named[:2] + named[6:]} == SPOOFING_NAMES
+    assert len(SPOOFING_NAMES) == 10
+    assert all(is_spoofing_header(name) for name in named)
+    owned = {name.lower() for name in quoted_in(rule(13))}
     assert owned == CLIENT_OWNED_HEADERS
-    assert len(spoofing) == 11
     assert len(owned) == 11
-    assert not spoofing & owned
+    assert not any(is_spoofing_header(name) for name in owned)
 
 
-def test_the_reference_has_twenty_five_rules() -> None:
+def test_the_reference_has_twenty_six_rules() -> None:
     assert rule(16).startswith("A header value and the user agent hold printable ASCII")
     assert rule(19).startswith("A string (a name, an entry, a header name or value, the user")
     assert rule(23).startswith("Entries are ASCII.")
     assert rule(25).startswith("Besides tab, line feed and carriage return")
+    assert rule(26).startswith("A tab may stand inside a quoted string or inside a comment")
     text = REFERENCE.read_text(encoding="utf-8")
-    assert re.search(r"^26\. ", text, re.M) is None
+    assert re.search(r"^27\. ", text, re.M) is None
 
 
 def quoted_in(text: str) -> list[str]:

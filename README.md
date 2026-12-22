@@ -100,7 +100,7 @@ scopemap run --scope examples/scope.yaml --fixtures examples/fixtures --virtual-
 ## Scope file reference
 
 The format is shared with the JavaScript analyzer and fixed by
-[docs/scope-file.md](docs/scope-file.md), which is the reference: 25 rules, written so
+[docs/scope-file.md](docs/scope-file.md), which is the reference: 26 rules, written so
 that a file means the same thing to both tools. The shared cases in
 [tests/scope-cases.json](tests/scope-cases.json) are part of this test suite, which runs
 all four lists of them. In short:
@@ -127,12 +127,19 @@ programmes:
 
 ### How a host is matched
 
-- Hosts are compared case-insensitively in their ASCII (IDNA) form, without port and
-  without a trailing dot (rule 1).
-- A host is matched as it is written. White space is not trimmed and a name that is not
-  ASCII is not converted: such a host is never in scope. Neither is an IPv4 address in
-  any notation but four decimal parts without leading zeros (`127.1`, `0x7f.0.0.1`,
-  `010.0.0.1`, `3221225985`) (rule 24).
+- Hosts are compared case-insensitively, without their port and without one trailing
+  dot. A port is a colon and one to five digits, at most 65535, and it is taken off
+  before the dot. A host with anything else after the colon, or with nothing after it,
+  is never in scope. An IPv6 address that has a port stands in square brackets (rule 1).
+- A host is matched as it is written, once its port, the square brackets around an IPv6
+  address and one trailing dot are taken off. What could not be written as an entry is
+  never in scope: a host with white space or another character an entry cannot have, a
+  name that is not ASCII, a name that breaks the form given below (an empty label, a
+  label of more than 63 characters, a hyphen at the edge of a label, more than 253
+  characters, a numeric last label), and an IPv4 address in any notation but four
+  decimal parts without leading zeros (`127.1`, `0x7f.0.0.1`, `010.0.0.1`, `3221225985`).
+  Nothing is trimmed and nothing is converted or translated. IPv6 addresses are compared
+  by value, in any standard spelling (rule 24).
 - `*.example.com` matches `a.example.com` and `a.b.example.com`, not `example.com`. The
   wildcard is only allowed as the whole leftmost label (rule 2).
 - A host is in scope when an include entry of a programme matches and no exclude entry
@@ -152,25 +159,33 @@ programmes:
 - Unknown keys are an error at every level, so that a typo cannot change scope. So are
   a missing or unsupported `version`, an empty `programmes` list, and a programme without
   a name or with an empty `include` (rule 8). A key is given once in a mapping (rule 12).
-- A programme name has 1 to 100 printable characters once the white space around it is
-  removed. Two names that are equal after that are duplicates (rules 12 and 22).
+- A programme name has 1 to 100 printable characters, counted as Unicode code points,
+  once the white space around it is removed. Two names that are equal after that are
+  duplicates (rules 12 and 22).
 - `include` and `exclude` are lists of strings. `exclude:` with nothing after it is an
   error; write `[]` for none (rule 11).
 - An entry is a bare host, a wildcard, an IP address or a CIDR range, in its plain
   form. Refused: a scheme, a port, a path, credentials or whitespace (rule 9); a range
   that is not written with its network address, such as `192.0.2.1/28` (rule 10); an
   IPv4-mapped IPv6 address or range, square brackets around an address, a netmask after
-  the slash (`/255.255.255.0`) and `*.` in front of an IP address (rule 18).
+  the slash (`/255.255.255.0`), `*.` in front of an IP address, and an address or a range
+  followed by a dot (`192.0.2.1.`) (rule 18).
 - Entries are ASCII. For a name with other letters, write its `xn--` form; a label that
   starts with `xn--` is compared as written and is not decoded or checked. A host name
-  has at most 253 characters, in labels of 1 to 63 letters, digits, hyphens and
-  underscores that neither begin nor end with a hyphen, and its last label is not all
-  digits (rule 23).
+  has at most 253 characters, counted without `*.` and without its trailing dot, in
+  labels of 1 to 63 letters, digits, hyphens and underscores that neither begin nor end
+  with a hyphen. Its last label is not a number: not all digits, and not `0x` followed
+  by hexadecimal digits or by nothing (`a.0x1f`), because some resolvers read such a
+  name as an IP address (rule 23).
 - Header names are HTTP tokens, and two names that differ only in case are duplicates
   (rules 13 and 17).
-- Headers that spoof origin or identity are refused: `X-Forwarded-For`,
-  `X-Forwarded-Host`, `X-Real-IP`, `X-Originating-IP`, `X-Client-IP`, `X-Remote-IP`,
-  `X-Remote-Addr`, `Forwarded`, `True-Client-IP`, `CF-Connecting-IP`, `Via` (rule 7).
+- A header is refused when proxies use its name to say where a request came from or
+  where it should go, because sending it would spoof origin or identity. That is a
+  pattern and not a list: `Via` and `Forwarded`; every name that contains `forwarded`,
+  such as `X-Forwarded-For`; every name that ends in `-ip`, `-addr` or `clientip`, such
+  as `X-Real-IP`, `True-Client-IP` and `X-Remote-Addr`; and `X-Host`, `X-Original-Host`,
+  `X-HTTP-Host-Override`, `X-Original-URL`, `X-Rewrite-URL`, `X-HTTP-Method-Override`,
+  `X-HTTP-Method` and `X-Method-Override`. Case makes no difference (rule 7).
 - Headers that the HTTP client owns, or that change how the connection behaves, are
   refused: `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`, `Keep-Alive`,
   `Upgrade`, `TE`, `Trailer`, `Expect`, `Proxy-Authorization`, `Proxy-Connection` (rule 13).
@@ -178,11 +193,18 @@ programmes:
 - A header value and the user agent hold printable ASCII characters and tabs only. They
   are not empty and do not begin or end with a space or a tab (rule 16). A line break in
   a value would be a second header, and it cannot get in.
+- A header set for a programme is sent to every host that programme owns. Keep
+  credentials out of the scope file, or give a header that carries one a programme of
+  its own that lists exact hosts.
 - `requests_per_second` is a number above zero and at most 1000, and may have up to
   three decimals. `concurrency` is a whole number from 1 to 1000 (rules 14 and 20).
 - The file is UTF-8 and at most 1 MiB (rule 22). Besides tab, line feed and carriage
   return it holds no control character, and no U+2028 or U+2029, in comments either. A
-  byte order mark at the very start is accepted (rule 25).
+  byte order mark at the very start is accepted, and one inside a comment is ignored
+  (rule 25).
+- A tab may stand inside a quoted string or inside a comment, and nowhere else. A
+  comment starts with `#` at the beginning of a line or after a space. Outside quotes, a
+  `#` directly after a value, a bracket or a comma is an error (rule 26).
 
 ### How values are written
 
@@ -195,7 +217,9 @@ let a file depend on that.
   `example.com`, and it is not `y`, `n`, `yes`, `no`, `on`, `off`, `true`, `false` or
   `null` in any capitalisation. Everything else is quoted: numbers, dates, addresses
   such as `192.0.2.1` and `2001:db8::1`, wildcards, and values with spaces or
-  punctuation. Block scalars (`|` and `>`) are errors (rule 19).
+  punctuation. Block scalars (`|` and `>`) are errors. The keys of the format itself
+  (`version`, `include` and the rest) may be quoted too, so a file written as JSON loads
+  (rule 19).
 - Numbers are written plainly and never quoted: `version: 1`, `requests_per_second: 2`
   or `0.5`, `concurrency: 4`. A rate has at most four digits before the point and three
   after it, a concurrency at most four digits. A sign, an exponent, a leading zero, an
@@ -213,20 +237,17 @@ status 2. A message names a header and never repeats its value.
 - An IPv6 range that contains the IPv4-mapped block, `::/0` for instance: mapped
   addresses are IPv4 addresses, and such a range does not cover them.
 
-### Where the reference says nothing
+### Where the tool decides for itself
 
-Two kinds of entry are refused although no rule names them. One is a name whose last
-label is a hexadecimal number (`0x7f.0.0.0x1`): rule 23 only asks that the last label is
-not all digits, but some resolvers read such a name as an address. The other is an IPv6
-address with a zone (`fe80::1%eth0`), which names an interface of this machine. Neither
-is ever in scope as a host either.
+One kind of entry is refused although no rule names it: an IPv6 address with a zone
+(`fe80::1%eth0`), which names an interface of this machine. It is never in scope as a
+host either, and neither is an IPv6 address followed by a dot.
 
-The keys of the format itself (`version`, `include` and the rest) may be written in
-quotes, so a file written as JSON loads.
-
-A tab may stand inside quotes and in a comment. Between two tokens it is not white
-space to the YAML reader this tool uses, which follows YAML 1.1: the file is refused as
-not valid YAML, and the message gives the line and column of the tab.
+The white space taken off both ends of a programme name is what `trim()` removes in
+JavaScript, so that both tools trim alike. That is what Unicode calls white space, with
+two differences: a byte order mark is taken off as well, and U+0085, which can only be
+written as an escape, is not. A character of a name is printable when Unicode says it
+prints: a letter with an accent is, a no-break space inside a name is not.
 
 Address ranges decide scope and nothing else: the tool never sweeps a range. A single
 address listed in `include` is mapped in active mode like a listed host name.

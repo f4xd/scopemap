@@ -2,9 +2,10 @@
 
 Every host the tool handles goes through parse_host() before it is compared
 with the scope, stored or used in a request, so that the form that was checked
-is the form that is used. A host is taken as it is written (rules 23 and 24 of
-the scope reference): nothing is trimmed, nothing is converted from Unicode,
-and an IPv4 address in any notation but the usual one is no host at all.
+is the form that is used. A host is taken as it is written (rules 1, 23 and 24
+of the scope reference): only a port and then one trailing dot are taken off,
+nothing is trimmed, nothing is converted from Unicode, and an IPv4 address in
+any notation but the usual one is no host at all.
 """
 
 from __future__ import annotations
@@ -176,9 +177,9 @@ def parse_host(raw: str, *, allow_port: bool = True) -> Host:
     if _NUMERIC_LABEL.fullmatch(labels[-1]):
         # A name that ends in a number is an IPv4 address in four decimal parts
         # or nothing (rules 23 and 24): no other notation of an address passes
-        # as a name, and none is translated. Rule 23 speaks of a last label of
-        # digits; a hexadecimal one is held to the same, because resolvers that
-        # read 0x7f.0.0.1 as an address read 0x7f.0.0.0x1 as one too.
+        # as a name, and none is translated. A number is a label of digits, or
+        # 0x followed by hexadecimal digits or by nothing, because some
+        # resolvers read a name that ends in one as an address.
         try:
             address = ipaddress.IPv4Address(text)
         except ValueError as exc:

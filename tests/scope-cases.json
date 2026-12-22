@@ -181,6 +181,112 @@
       "host": "www.EXAMPLE.com.",
       "in_scope": true,
       "programme": "alpha"
+    },
+    {
+      "host": "example.com:",
+      "in_scope": false
+    },
+    {
+      "host": "www.example.com:",
+      "in_scope": false
+    },
+    {
+      "host": "192.0.2.1:",
+      "in_scope": false
+    },
+    {
+      "host": "example.com:000080",
+      "in_scope": false
+    },
+    {
+      "host": "example.com:65536",
+      "in_scope": false
+    },
+    {
+      "host": "example.com:80a",
+      "in_scope": false
+    },
+    {
+      "host": "example.com::80",
+      "in_scope": false
+    },
+    {
+      "host": "example.com:080",
+      "in_scope": true,
+      "programme": "alpha"
+    },
+    {
+      "host": "example.com:00080",
+      "in_scope": true,
+      "programme": "alpha"
+    },
+    {
+      "host": "example.com:0",
+      "in_scope": true,
+      "programme": "alpha"
+    },
+    {
+      "host": "example.com:65535",
+      "in_scope": true,
+      "programme": "alpha"
+    },
+    {
+      "host": "192.0.2.1:8443",
+      "in_scope": true,
+      "programme": "alpha"
+    },
+    {
+      "host": "192.0.2.1.",
+      "in_scope": true,
+      "programme": "alpha"
+    },
+    {
+      "host": "www.example.com.:443",
+      "in_scope": true,
+      "programme": "alpha"
+    },
+    {
+      "host": "www.example.com:443.",
+      "in_scope": false
+    },
+    {
+      "host": "-a.example.com",
+      "in_scope": false
+    },
+    {
+      "host": "a-.example.com",
+      "in_scope": false
+    },
+    {
+      "host": "a..example.com",
+      "in_scope": false
+    },
+    {
+      "host": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example.com",
+      "in_scope": false
+    },
+    {
+      "host": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example.com",
+      "in_scope": true,
+      "programme": "alpha"
+    },
+    {
+      "host": "_dmarc.example.com",
+      "in_scope": true,
+      "programme": "alpha"
+    },
+    {
+      "host": "*.example.com",
+      "in_scope": false
+    },
+    {
+      "host": "x.status.example.com",
+      "in_scope": true,
+      "programme": "alpha"
+    },
+    {
+      "host": "a.corp.example.com",
+      "in_scope": false
     }
   ],
   "invalid_files": [
@@ -619,6 +725,166 @@
     {
       "why": "raw next-line character after an entry",
       "scope": "version: 1\nprogrammes:\n  - name: a\n    include:\n      - \"example.com\" # c      - \"*.example.net\"\n"
+    },
+    {
+      "why": "last label is a hexadecimal number",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"a.0x1f\"]\n"
+    },
+    {
+      "why": "last label is a hexadecimal number in capitals",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.0X1F\"]\n"
+    },
+    {
+      "why": "last label is 0x alone",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"a.0x\"]\n"
+    },
+    {
+      "why": "wildcard above a hexadecimal last label",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"*.a.0x7f\"]\n"
+    },
+    {
+      "why": "excluded name with a hexadecimal last label",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    exclude: [\"a.0x1f\"]\n"
+    },
+    {
+      "why": "IPv4 address followed by a dot",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"192.0.2.1.\"]\n"
+    },
+    {
+      "why": "excluded IPv4 address followed by a dot",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    exclude: [\"192.0.2.1.\"]\n"
+    },
+    {
+      "why": "tab after an unquoted value",
+      "scope": "version: 1\nprogrammes:\n  - name: a\t\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "tab between key and value",
+      "scope": "version: 1\nprogrammes:\n  - name:\ta\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "tab between a value and its comment",
+      "scope": "version: 1\nprogrammes:\n  - name: a\t# c\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "tab after the version key",
+      "scope": "version:\t1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "line that holds only a tab",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n\t\n"
+    },
+    {
+      "why": "tab before a comment on its own line",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n\t# c\n"
+    },
+    {
+      "why": "tab inside a flow list",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\t\"example.com\"]\n"
+    },
+    {
+      "why": "tab after a comma in a flow list",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\",\t\"a.example\"]\n"
+    },
+    {
+      "why": "tab after a quoted value",
+      "scope": "version: 1\nprogrammes:\n  - name: \"a\"\t\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "comment directly after a closing bracket",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]# c\n"
+    },
+    {
+      "why": "comment directly after a double-quoted value",
+      "scope": "version: 1\nprogrammes:\n  - name: \"a\"#c\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "comment directly after a single-quoted value",
+      "scope": "version: 1\nprogrammes:\n  - name: 'a'#c\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "comment directly after a closing brace",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request: {}#c\n"
+    },
+    {
+      "why": "comment directly after a comma",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\",# c\n      \"a.example\"]\n"
+    },
+    {
+      "why": "spoofing header Fastly-Client-IP",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"Fastly-Client-IP\": \"v\" }\n"
+    },
+    {
+      "why": "spoofing header X-Cluster-Client-IP",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"X-Cluster-Client-IP\": \"v\" }\n"
+    },
+    {
+      "why": "spoofing header X-Forwarded",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"X-Forwarded\": \"v\" }\n"
+    },
+    {
+      "why": "spoofing header Forwarded-For",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"Forwarded-For\": \"v\" }\n"
+    },
+    {
+      "why": "spoofing header X-Forwarded-Proto",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"X-Forwarded-Proto\": \"v\" }\n"
+    },
+    {
+      "why": "spoofing header X-Forwarded-Port",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"X-Forwarded-Port\": \"v\" }\n"
+    },
+    {
+      "why": "spoofing header X-Forwarded-Server",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"X-Forwarded-Server\": \"v\" }\n"
+    },
+    {
+      "why": "spoofing header x-my-FORWARDED-thing",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"x-my-FORWARDED-thing\": \"v\" }\n"
+    },
+    {
+      "why": "spoofing header X-Azure-ClientIP",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"X-Azure-ClientIP\": \"v\" }\n"
+    },
+    {
+      "why": "spoofing header X-ProxyUser-Ip",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"X-ProxyUser-Ip\": \"v\" }\n"
+    },
+    {
+      "why": "spoofing header X-Custom-Addr",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"X-Custom-Addr\": \"v\" }\n"
+    },
+    {
+      "why": "spoofing header X-Host",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"X-Host\": \"v\" }\n"
+    },
+    {
+      "why": "spoofing header X-Original-Host",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"X-Original-Host\": \"v\" }\n"
+    },
+    {
+      "why": "spoofing header X-HTTP-Host-Override",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"X-HTTP-Host-Override\": \"v\" }\n"
+    },
+    {
+      "why": "spoofing header X-Original-URL",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"X-Original-URL\": \"v\" }\n"
+    },
+    {
+      "why": "spoofing header X-Rewrite-URL",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"X-Rewrite-URL\": \"v\" }\n"
+    },
+    {
+      "why": "spoofing header X-HTTP-Method-Override",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"X-HTTP-Method-Override\": \"v\" }\n"
+    },
+    {
+      "why": "spoofing header X-HTTP-Method",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"X-HTTP-Method\": \"v\" }\n"
+    },
+    {
+      "why": "spoofing header X-Method-Override",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"X-Method-Override\": \"v\" }\n"
     }
   ],
   "redirects": [
@@ -706,6 +972,46 @@
     {
       "why": "single-label names",
       "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"localhost\", \"com\"]\n"
+    },
+    {
+      "why": "tab inside a quoted user agent",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      user_agent: \"a\tb\"\n"
+    },
+    {
+      "why": "tab inside a comment",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n# a\tb\n"
+    },
+    {
+      "why": "hash inside a quoted name",
+      "scope": "version: 1\nprogrammes:\n  - name: \"a#c\"\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "comment after a space",
+      "scope": "version: 1\nprogrammes:\n  - name: a #c\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "comment after a comma and a space",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\", # c\n      \"a.example\"]\n"
+    },
+    {
+      "why": "last label that only starts like a hexadecimal number",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"a.0xg\", \"a.0x1g\", \"0x1f.example.com\"]\n"
+    },
+    {
+      "why": "header names that only resemble refused ones",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"X-Zip\": \"v\", \"X-Membership\": \"v\", \"X-Hostname\": \"v\", \"X-Bug-Bounty\": \"v\", \"X-Address\": \"v\" }\n"
+    },
+    {
+      "why": "byte order mark inside a comment",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n# ﻿\n"
+    },
+    {
+      "why": "file written as JSON",
+      "scope": "{\"version\": 1, \"programmes\": [{\"name\": \"a\", \"include\": [\"example.com\"]}]}"
+    },
+    {
+      "why": "longest wildcard entry",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"*.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.abc\"]\n"
     }
   ]
 }

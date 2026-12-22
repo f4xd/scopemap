@@ -41,22 +41,26 @@ DEFAULT_CONCURRENCY = 4
 MAX_REQUESTS_PER_SECOND = 1000
 MAX_CONCURRENCY = 1000
 
-# Refused by the shared reference because they spoof origin or identity.
-SPOOFING_HEADERS = frozenset(
+# Rule 7: a header is refused when proxies use its name to say where a request
+# came from or where it should go, because sending it would spoof origin or
+# identity. The rule is a pattern, not a list: these names, every name that
+# contains "forwarded", and every name with one of these endings.
+SPOOFING_NAMES = frozenset(
     {
-        "x-forwarded-for",
-        "x-forwarded-host",
-        "x-real-ip",
-        "x-originating-ip",
-        "x-client-ip",
-        "x-remote-ip",
-        "x-remote-addr",
-        "forwarded",
-        "true-client-ip",
-        "cf-connecting-ip",
         "via",
+        "forwarded",
+        "x-host",
+        "x-original-host",
+        "x-http-host-override",
+        "x-original-url",
+        "x-rewrite-url",
+        "x-http-method-override",
+        "x-http-method",
+        "x-method-override",
     }
 )
+SPOOFING_PART = "forwarded"
+SPOOFING_ENDINGS = ("-ip", "-addr", "clientip")
 # Refused by the shared reference because the HTTP client owns them or because
 # they change how the connection behaves. A Host header in particular would
 # send a request somewhere other than the host that was checked against scope.
@@ -291,6 +295,14 @@ def _covers(domain: str, name: str) -> bool:
     return name == domain or name.endswith("." + domain)
 
 
+def is_spoofing_header(name: str) -> bool:
+    """True for a header name that rule 7 refuses, in any capitalisation."""
+    lowered = name.lower()
+    return (
+        lowered in SPOOFING_NAMES or SPOOFING_PART in lowered or lowered.endswith(SPOOFING_ENDINGS)
+    )
+
+
 def load_scope(path: Path | str) -> Scope:
     """Read and validate a scope file. Raises ScopeError."""
     path = Path(path)
@@ -311,6 +323,9 @@ def load_scope(path: Path | str) -> Scope:
 
 def parse_scope(text: str, *, origin: str = "scope file") -> Scope:
     """Validate scope-file text. Raises ScopeError listing every problem found."""
+    # Rule 22 holds for text as it does for a file: at most 1 MiB as UTF-8.
+    if len(text) > MAX_SCOPE_BYTES or len(text.encode("utf-8", "surrogatepass")) > MAX_SCOPE_BYTES:
+        raise ScopeError([f"larger than {MAX_SCOPE_BYTES} bytes"], origin)
     try:
         root = read_tree(text)
     except TreeError as exc:
@@ -359,9 +374,14 @@ def parse_scope(text: str, *, origin: str = "scope file") -> Scope:
 
 def _reject_unknown_keys(mapping: Map, allowed: set[str], where: str, problems: list[str]) -> None:
     for key, _ in mapping.entries:
-        if key.text not in allowed:
+        shown = clean_text(key.text, 60)
+        if key.style == "block":
+            # Rule 19: a key of the format is a plain word or stands in quotes.
+            problems.append(
+                f"{where}: the key {shown!r} is a block scalar (| or >); write it plainly"
+            )
+        elif key.text not in allowed:
             expected = ", ".join(sorted(allowed))
-            shown = clean_text(key.text, 60)
             problems.append(f"{where}: unknown key {shown!r} (expected one of: {expected})")
 
 
@@ -543,6 +563,10 @@ def parse_pattern(raw: str) -> Pattern:
         raise ValueError(f"pattern {raw!r}: {exc}") from exc
     if host.ip is None:
         return Pattern(raw=raw, kind="host", name=host.name)
+    if text.endswith("."):
+        raise ValueError(
+            f"pattern {raw!r} is an address followed by a dot; write the address, {host.name}"
+        )
     if ":" in text and host.ip.version == 4:
         # parse_host has already turned it into the IPv4 address (rule 15). As
         # an entry it has to be written that way in the first place (rule 18).
@@ -606,7 +630,7 @@ def _parse_headers(node: Node, where: str, problems: list[str]) -> tuple[tuple[s
             problems.append(f"{where}: {name!r} is not a valid header name")
             continue
         lowered = name.lower()
-        if lowered in SPOOFING_HEADERS:
+        if is_spoofing_header(name):
             problems.append(f"{where}: header {name!r} is refused (it spoofs origin or identity)")
             continue
         if lowered in CLIENT_OWNED_HEADERS:

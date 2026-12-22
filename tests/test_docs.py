@@ -16,7 +16,13 @@ from scopemap.gate import DEFAULT_USER_AGENT, GateSettings
 from scopemap.probe import MAX_REDIRECTS, TECHNOLOGY_HEADERS
 from scopemap.ratelimit import Backoff
 from scopemap.runner import RunConfig
-from scopemap.scope import CLIENT_OWNED_HEADERS, SPOOFING_HEADERS, parse_scope
+from scopemap.scope import (
+    CLIENT_OWNED_HEADERS,
+    SPOOFING_ENDINGS,
+    SPOOFING_NAMES,
+    SPOOFING_PART,
+    parse_scope,
+)
 from scopemap.sources import SOURCE_CLASSES
 from tests.support import REPO
 
@@ -147,8 +153,11 @@ def test_every_source_is_documented_with_its_host_and_key() -> None:
 
 def test_refused_headers_are_listed() -> None:
     text = section("Scope file reference").lower()
-    for header in SPOOFING_HEADERS | CLIENT_OWNED_HEADERS:
+    for header in SPOOFING_NAMES | CLIENT_OWNED_HEADERS:
         assert code(header) in text, header
+    # Rule 7 is a pattern: the part and the endings it names are given as well.
+    for piece in (SPOOFING_PART, *SPOOFING_ENDINGS):
+        assert code(piece) in text, piece
 
 
 def test_documented_defaults_match_the_code() -> None:

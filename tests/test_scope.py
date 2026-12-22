@@ -18,8 +18,10 @@ from scopemap.hostnames import (
 )
 from scopemap.scope import (
     CLIENT_OWNED_HEADERS,
-    SPOOFING_HEADERS,
+    MAX_SCOPE_BYTES,
+    SPOOFING_NAMES,
     ScopeError,
+    is_spoofing_header,
     load_scope,
     parse_pattern,
     parse_scope,
@@ -77,6 +79,25 @@ def test_oversized_and_non_utf8_files_are_refused(tmp_path: Path) -> None:
     binary.write_bytes(b"\xff\xfe\x00version: 1")
     with pytest.raises(ScopeError, match="UTF-8"):
         load_scope(binary)
+
+
+def test_text_is_held_to_the_same_size_as_a_file(tmp_path: Path) -> None:
+    # Rule 22 counts the bytes of the UTF-8 form, for text as for a file.
+    assert MAX_SCOPE_BYTES == 1_048_576
+    for comment in ("# " + "x" * MAX_SCOPE_BYTES, "# " + "\xe9" * 600_000):
+        text = MINIMAL + comment + "\n"
+        assert len(text.encode("utf-8")) > MAX_SCOPE_BYTES
+        assert problems_of(text) == ["larger than 1048576 bytes"]
+        path = tmp_path / "scope.yaml"
+        path.write_text(text, encoding="utf-8")
+        with pytest.raises(ScopeError, match="larger than 1048576 bytes"):
+            load_scope(path)
+    # The second of them has fewer characters than the limit, and more bytes.
+    assert len(MINIMAL + "# " + "\xe9" * 600_000) < MAX_SCOPE_BYTES
+    # Text that cannot be UTF-8 at all is counted without an error of its own.
+    lone = chr(0xD800)
+    assert problems_of(lone * 400_000) == ["larger than 1048576 bytes"]
+    assert problems_of(MINIMAL + f"# {lone}\n")[0].startswith("not valid YAML: ")
 
 
 @pytest.mark.parametrize(
@@ -232,6 +253,13 @@ def test_wrong_shapes_are_refused(block: str) -> None:
         "0:0:0:0:0:ffff:c000:201",
         "::ffff:192.0.2.0/124",
         "::ffff:0:0/96",
+        # An address or a range followed by a dot (rule 18).
+        "192.0.2.1.",
+        "192.0.2.0/28.",
+        "192.0.2.0./28",
+        "2001:db8::1.",
+        "2001:db8::/32.",
+        "*.192.0.2.1.",
         "*.2001:db8::1",
         "192.0.2.0/255.255.255.240",
         "192.0.2.0/0.0.0.15",
@@ -403,11 +431,76 @@ programmes:
     assert scope.check("www.example.com").programme_name == "first"
 
 
-@pytest.mark.parametrize("name", sorted(SPOOFING_HEADERS | CLIENT_OWNED_HEADERS))
+REFUSED_BY_RULE_7 = [
+    # The names the rule gives one by one.
+    *sorted(SPOOFING_NAMES),
+    # Every name that contains "forwarded".
+    "X-Forwarded-For",
+    "X-Forwarded-Host",
+    "X-Forwarded-Proto",
+    "X-Forwarded",
+    "Forwarded-For",
+    "Forwardedness",
+    "x-my-FORWARDED-thing",
+    "XforwardedX",
+    # Every name that ends in -ip, -addr or clientip.
+    "X-Real-IP",
+    "X-Originating-IP",
+    "X-Client-IP",
+    "X-Remote-IP",
+    "True-Client-IP",
+    "CF-Connecting-IP",
+    "Fastly-Client-IP",
+    "X-ProxyUser-Ip",
+    "-ip",
+    "X-Remote-Addr",
+    "X-Custom-Addr",
+    "-addr",
+    "X-Azure-ClientIP",
+    "ClientIP",
+]
+
+
+@pytest.mark.parametrize("name", [*REFUSED_BY_RULE_7, *sorted(CLIENT_OWNED_HEADERS)])
 def test_refused_headers_in_any_case(name: str) -> None:
-    for variant in (name, name.upper(), name.title()):
+    for variant in (name, name.upper(), name.lower(), name.title()):
         text = scope_with(f"    request:\n      headers: {{ '{variant}': 'x' }}\n")
         assert "is refused" in problems_of(text)[0]
+        assert is_spoofing_header(variant) is (name in REFUSED_BY_RULE_7)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "X-Zip",
+        "X-Membership",
+        "X-Hostname",
+        "X-Bug-Bounty",
+        "X-Address",
+        "IP",
+        "Addr",
+        "X-Tip",
+        "X_IP",
+        "X.Addr",
+        "X-IP-Country",
+        "X-Addr-Book",
+        "Client-IP-Hint",
+        "ClientIPs",
+        "X-Viaduct",
+        "Via-Point",
+        "X-Forward",
+        "X-Forwarder",
+        "Forward-ed",
+        "X-Hosts",
+        "X-Original-URLs",
+        "X-HTTP-Methods",
+    ],
+)
+def test_header_names_that_only_resemble_refused_ones(name: str) -> None:
+    for variant in (name, name.upper(), name.lower()):
+        text = scope_with(f"    request:\n      headers: {{ '{variant}': 'x' }}\n")
+        assert parse_scope(text).programmes[0].request.headers == ((variant, "x"),)
+        assert not is_spoofing_header(variant)
 
 
 @pytest.mark.parametrize(
@@ -711,11 +804,12 @@ def test_parse_host(raw: str, expected: str) -> None:
         "192.0.2.1.5",
         "192.0.2",
         "192.0.2.256",
-        # Kept although rule 23 only speaks of a last label of digits: a last
-        # label that is a hexadecimal number makes the name an address to some
-        # resolvers.
+        # A last label that is a hexadecimal number makes the name an address
+        # to some resolvers (rule 23).
         "0x7f.0.0.0x1",
         "example.0x1f",
+        "example.0X1F",
+        "a.0x",
     ],
 )
 def test_parse_host_rejects(raw: str) -> None:
@@ -1264,6 +1358,8 @@ def test_programme_names_that_rule_22_allows(written: str, name: str) -> None:
         ("a\nb", "'name' contains a character that does not print"),
         ("a\x7fb", "'name' contains a character that does not print"),
         ("a\x85b", "'name' contains a character that does not print"),
+        # At the end of a name too: it is not among what trim() takes off in JavaScript.
+        ("a\x85", "'name' contains a character that does not print"),
         ("a\xa0b", "'name' contains a character that does not print"),
         ("\x1fa", "'name' contains a character that does not print"),
         ("a\N{ZERO WIDTH SPACE}b", "'name' contains a character that does not print"),
@@ -1409,6 +1505,9 @@ programmes:
         "*.example.com",
         "[www.example.com]",
         "fe80::1%eth0",
+        # A dot after an IPv6 address.
+        "2001:db8::1.",
+        "[2001:db8::1].",
         "",
     ],
 )
@@ -1466,6 +1565,11 @@ def test_hosts_are_matched_as_written(host: str, normal: str) -> None:
         "a" * 63 + ".example",
         ".".join(["a" * 63] * 3 + ["a" * 61]),
         ".".join(["a" * 63] * 3 + ["a" * 61]) + ".",
+        # A last label that only starts like a hexadecimal number.
+        "a.0xg",
+        "a.0x1g",
+        "a.x0",
+        "0x1f.example.com",
     ],
 )
 def test_host_name_entries_that_rule_23_allows(entry: str) -> None:
@@ -1496,6 +1600,12 @@ def test_host_name_entries_that_rule_23_allows(entry: str) -> None:
         "0x7f.0.0.1",
         "010.0.0.1",
         "3221225985",
+        # A last label that is a number: digits, or 0x and hexadecimal digits or nothing.
+        "0x7f.0.0.0x1",
+        "example.0x1f",
+        "example.0X1F",
+        "a.0x",
+        "*.a.0x7f",
     ],
 )
 def test_host_name_entries_that_rule_23_refuses(entry: str) -> None:
@@ -1504,16 +1614,59 @@ def test_host_name_entries_that_rule_23_refuses(entry: str) -> None:
         scope_with(f"    exclude: [{json.dumps(entry)}]\n"),
     ):
         assert len(problems_of(text)) == 1
+    # What cannot be written as an entry is never in scope as a host (rule 24).
+    assert parse_scope(EVERYTHING).check(entry).reason == "invalid"
 
 
-@pytest.mark.parametrize("entry", ["0x7f.0.0.0x1", "example.0x1f", "a.0x", "fe80::1%eth0"])
-def test_entries_refused_although_no_rule_names_them(entry: str) -> None:
-    # Rule 23 asks of a last label only that it is not all digits. A last label
-    # that is a hexadecimal number makes the whole name an address to resolvers
-    # that read addresses the old way, and an IPv6 zone names an interface of
-    # this machine. Neither is taken as an entry, and neither is ever in scope.
+def test_an_ipv6_zone_is_refused_although_no_rule_names_it() -> None:
+    # A zone names an interface of this machine. It is not taken as an entry,
+    # and a host that has one is never in scope.
+    entry = "fe80::1%eth0"
     assert len(problems_of(MINIMAL.replace('"example.com"', json.dumps(entry)))) == 1
     assert parse_scope(EVERYTHING).check(entry).reason == "invalid"
+
+
+def test_an_address_followed_by_a_dot_is_a_host_and_not_an_entry() -> None:
+    # Rule 18 for the entry, rule 1 for the host that is being checked.
+    for text in (
+        MINIMAL.replace('"example.com"', '"192.0.2.1."'),
+        scope_with('    exclude: ["192.0.2.1."]\n'),
+    ):
+        (problem,) = problems_of(text)
+        assert problem.endswith(
+            "pattern '192.0.2.1.' is an address followed by a dot; write the address, 192.0.2.1"
+        )
+    scope = parse_scope(MINIMAL.replace('"example.com"', '"192.0.2.1"'))
+    for host in ("192.0.2.1", "192.0.2.1.", "192.0.2.1.:8443"):
+        assert scope.check(host).host == "192.0.2.1"
+        assert scope.check(host).in_scope
+    for host in ("192.0.2.1..", "192.0.2.1:8443."):
+        assert scope.check(host).reason == "invalid"
+
+
+def test_a_block_scalar_is_an_error_as_a_key_of_the_format_too() -> None:
+    # Rule 19: block scalars are errors. One can only be a key in the explicit form.
+    explicit = "? version\n: 1\n? 'programmes'\n:\n  - name: a\n    include: ['example.com']\n"
+    assert parse_scope(explicit).check("example.com").in_scope
+    for style in ("|-", ">-"):
+        assert problems_of(explicit.replace("? version", f"? {style}\n  version")) == [
+            "top level: the key 'version' is a block scalar (| or >); write it plainly"
+        ]
+    nested = explicit + "    request:\n      ? |-\n        rate_limit\n      : { concurrency: 2 }\n"
+    assert problems_of(nested) == [
+        "programmes[0] (a).request: the key 'rate_limit' is a block scalar (| or >); "
+        "write it plainly"
+    ]
+
+
+def test_a_comment_needs_a_space_before_it() -> None:
+    # Rule 26. The include list of MINIMAL stands on line 5.
+    spaced = MINIMAL.replace('"*.example.com"]', '"*.example.com"] # both')
+    assert parse_scope(spaced).check("www.example.com").in_scope
+    assert problems_of(spaced.replace("] #", "]#")) == [
+        "line 5: a comment starts at the beginning of a line or after a space; "
+        'put a space before the "#"'
+    ]
 
 
 def test_an_xn_label_is_compared_as_written_and_never_decoded() -> None:

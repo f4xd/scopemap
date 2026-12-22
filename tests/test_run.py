@@ -13,7 +13,7 @@ from scopemap.errors import OutOfScopeError
 from scopemap.fixtures import FixtureWorld
 from scopemap.gate import DEFAULT_USER_AGENT
 from scopemap.runner import RunConfig, Runner, fixture_network
-from scopemap.scope import SPOOFING_HEADERS, load_scope, parse_scope
+from scopemap.scope import is_spoofing_header, load_scope, parse_scope
 from scopemap.sources import SOURCE_NAMES, source_hosts
 from scopemap.sources.base import USER_AGENT
 from scopemap.sources.crtsh import CrtSh
@@ -279,7 +279,7 @@ def test_active_mode_is_stated_and_only_touches_hosts_in_scope() -> None:
     for request in targets:
         assert SCOPE.check(request.host).in_scope, request.url
         assert request.method == "GET"
-        assert not SPOOFING_HEADERS & set(request.headers)
+        assert not any(is_spoofing_header(name) for name in request.headers)
         assert "cookie" not in request.headers
     assert not OUT_OF_SCOPE & ran.world.hosts_contacted()
     for name in ran.world.lookups:

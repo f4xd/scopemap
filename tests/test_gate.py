@@ -22,7 +22,7 @@ from scopemap.gate import (
     real_transport,
 )
 from scopemap.ratelimit import Backoff
-from scopemap.scope import SPOOFING_HEADERS, ScopeError, parse_scope
+from scopemap.scope import ScopeError, is_spoofing_header, parse_scope
 from scopemap.urls import split_url
 from scopemap.virtualtime import run_virtual
 from tests.support import Net, conformance_scope, of_type, open_gate
@@ -54,7 +54,7 @@ def test_programme_settings_are_applied_per_host() -> None:
     assert beta.headers["user-agent"] == DEFAULT_USER_AGENT
     assert "x-research" not in beta.headers
     for request in net.requests:
-        assert not SPOOFING_HEADERS & set(request.headers)
+        assert not any(is_spoofing_header(name) for name in request.headers)
         assert "cookie" not in request.headers
         assert "authorization" not in request.headers
         assert request.method == "GET"

@@ -4,7 +4,7 @@
 
 First version.
 
-- Scope file, version 1: loaded by the 25 rules of the shared reference and held to its
+- Scope file, version 1: loaded by the 26 rules of the shared reference and held to its
   conformance cases, matching by name and by address, per-programme user agent, headers
   and rate limit. The file is read as it was written, because the reference also fixes
   which words may stand without quotes and how numbers are written. A host is matched

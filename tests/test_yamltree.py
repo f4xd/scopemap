@@ -170,10 +170,10 @@ def test_text_that_is_not_yaml(text: str) -> None:
         "a:\n\t- b\n",
     ],
 )
-def test_a_tab_between_two_tokens_is_not_white_space_to_this_reader(text: str) -> None:
-    # Rule 25 lets a tab stand in the file. PyYAML, which follows YAML 1.1,
-    # takes one inside quotes and in a comment and nowhere else; a YAML 1.2
-    # reader takes it for white space between tokens as well.
+def test_a_tab_between_two_tokens_is_refused(text: str) -> None:
+    # Rule 26: a tab stands inside a quoted string or a comment and nowhere
+    # else. PyYAML, which follows YAML 1.1, refuses the others by itself; a
+    # YAML 1.2 reader would take them for white space.
     (problem,) = problems_of(text)
     assert problem.startswith("not valid YAML: line ")
     assert "found character '\\t' that cannot start any token" in problem
@@ -207,6 +207,115 @@ def test_an_error_without_a_position_is_named_and_nothing_more() -> None:
     assert _describe(yaml.MarkedYAMLError(problem=None, note="placeholder")) == "MarkedYAMLError"
     reader = yaml.reader.ReaderError("name", 7, 0xFFFE, "unicode", "special characters")
     assert _describe(reader) == "position 7: special characters"
+
+
+# Rule 26: where a comment may start ---------------------------------------------
+
+TIGHT = 'a comment starts at the beginning of a line or after a space; put a space before the "#"'
+BOM = "\N{ZERO WIDTH NO-BREAK SPACE}"
+
+
+@pytest.mark.parametrize(
+    ("text", "line"),
+    [
+        ('a: ["b"]# c\n', 1),
+        ('a: "b"#c\n', 1),
+        ("a: 'b'#c\n", 1),
+        ("a: {}#c\n", 1),
+        ('a: ["b",# c\n  "d"]\n', 1),
+        ('a: [# c\n  "b"]\n', 1),
+        ("a: {# c\n  }\n", 1),
+        ('{"a":# c\n  "b"}\n', 1),
+        ("'a'# c\n", 1),
+        ('--- "a"#c\n', 1),
+        ("a: 1\nb: 'c'# d\n", 2),
+        ("a: 1\r\nb: 'c'# d\r\n", 2),
+        ("a: 1\rb: 'c'# d\r", 2),
+        ("# c\n\n# d\na: ['#', \"#\"]#\n", 4),
+        (BOM + "a: 'b'#c\n", 1),
+    ],
+)
+def test_a_comment_directly_after_a_value_a_bracket_or_a_comma_is_refused(
+    text: str, line: int
+) -> None:
+    # PyYAML takes each of these for a comment. A YAML 1.2 reader does not.
+    assert yaml.safe_load(text) is not None
+    assert problems_of(text) == [f"line {line}: {TIGHT}"]
+    # With a space in front, the same text is fine.
+    assert read_tree(text.replace("#", " #")) is not None
+
+
+def test_each_line_with_such_a_comment_is_named_once() -> None:
+    text = "a: ['b'#c 'd'#e\n  ]\nf: 'g' # fine\nh: 'i'#j\n"
+    assert problems_of(text) == [f"line 1: {TIGHT}", f"line 4: {TIGHT}"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "# c\na: b\n",
+        "a: b # c\n",
+        "a: b  ## c #d\n",
+        "a: 'b' # c\n",
+        'a: ["b", # c\n  "d"] # e\n',
+        "a: [ # c\n  b ]\n",
+        "a: # c\n  b\n",
+        "- # c\n  a: b\n",
+        "a: b\n  # c\n#d\n",
+        "a: b\r# c\r",
+        BOM + "# c\na: b\n",
+        "--- # c\na: b\n",
+        "%YAML 1.1 # c\n---\na: b\n",
+        # Inside quotes a "#" is a character like any other.
+        "a: 'b#c'\n",
+        'a: "#b"\n',
+        "'#': b\n",
+        "a: 'b\n  #c'\n",
+        'a: ["b#", "#"]\n',
+    ],
+)
+def test_comments_and_hashes_that_rule_26_allows(text: str) -> None:
+    assert read_tree(text) is not None
+
+
+def test_a_hash_inside_an_unquoted_value_is_left_to_rule_19() -> None:
+    # It is part of the value to every YAML reader, and no plain word has one.
+    assert read_tree("a: b#c\n") == Map(((Scalar("a", "plain", 1), Scalar("b#c", "plain", 1)),), 1)
+    assert read_tree("a#b: [c#d, e#]\n") == Map(
+        (
+            (
+                Scalar("a#b", "plain", 1),
+                Seq((Scalar("c#d", "plain", 1), Scalar("e#", "plain", 1)), 1),
+            ),
+        ),
+        1,
+    )
+    assert not is_plain_word("b#c")
+
+
+def test_the_line_of_a_directive_is_held_to_rule_26_as_well() -> None:
+    # PyYAML does not look into the line of a directive it does not know. A
+    # "#" that follows no space belongs to a parameter there, and a tab is a
+    # tab outside quotes and comments.
+    for text in ("%FOO x#c\n---\na: b\n", "%FOO x # c\td\n---\na: b\n", "%FOO\n--- # c\na: b\n"):
+        assert isinstance(read_tree(text), Map)
+    for text in ("%FOO x\ty\n---\na: b\n", "%FOO x#c\td\n---\na: b\n"):
+        assert yaml.safe_load(text) == {"a": "b"}
+        assert problems_of(text) == ["line 1: a tab may only stand inside quotes or in a comment"]
+    # After the directives a comment is a comment again.
+    assert problems_of("%FOO x#c\n---\na: 'b'#c\n") == [f"line 3: {TIGHT}"]
+
+
+def test_a_megabyte_of_tabs_and_hashes_is_read_promptly() -> None:
+    # The reading for rule 26 stops at every tab and every "#". However many
+    # there are, it passes over the text once.
+    started = time.perf_counter()
+    assert read_tree("%FOO " + "#" * 1_000_000 + "\n---\na: b\n") is not None
+    assert read_tree("a: b\n" + "#\n" * 500_000) is not None
+    assert read_tree("a: b # " + "#\t" * 500_000) is not None
+    assert read_tree("a: '" + "#\t" * 500_000 + "'\n") is not None
+    assert len(problems_of("a: [\n" + "'b'#\n,\n" * 30_000 + "]\n")) == 30_000
+    assert time.perf_counter() - started < 20
 
 
 # Rule 25: characters that are not allowed anywhere in the file -----------------
