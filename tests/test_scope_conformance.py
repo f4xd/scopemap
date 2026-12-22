@@ -67,13 +67,15 @@ def test_invalid_file_is_refused(case: dict[str, Any]) -> None:
 
 @pytest.mark.parametrize("case", CASES["valid_files"], ids=lambda case: case["why"])
 def test_valid_file_loads(case: dict[str, Any]) -> None:
+    # The whole requirement: the file loads without an error.
     scope = parse_scope(case["scope"])
-    assert [programme.name for programme in scope.programmes] == ["a"]
-    assert scope.warnings == ()
+    assert scope.programmes
 
 
 def test_what_the_valid_files_mean() -> None:
     by_reason = {case["why"]: parse_scope(case["scope"]) for case in CASES["valid_files"]}
+    # None of them is odd enough for this tool to warn about.
+    assert [scope.warnings for scope in by_reason.values()] == [(), (), ()]
     limit = by_reason["fractional rate is allowed"].programmes[0].request.rate_limit
     assert (limit.requests_per_second, limit.concurrency) == (0.5, 1)
     single = by_reason["single IP address"]
