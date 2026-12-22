@@ -24,7 +24,8 @@ Listener = Callable[[Mapping[str, Any]], None]
 
 def schema_text() -> str:
     """The JSON Schema of the event stream, as shipped with the package."""
-    return resources.files("scopemap").joinpath("schemas", "events.schema.json").read_text("utf-8")
+    schema = resources.files(__name__.rpartition(".")[0]) / "schemas" / "events.schema.json"
+    return schema.read_text(encoding="utf-8")
 
 
 class EventLog:

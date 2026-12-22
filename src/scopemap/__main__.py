@@ -1,4 +1,4 @@
-"""Allows "python -m scopemap"."""
+"""Entry point for running the package with python -m."""
 
 from __future__ import annotations
 
