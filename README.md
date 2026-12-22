@@ -224,6 +224,10 @@ is ever in scope as a host either.
 The keys of the format itself (`version`, `include` and the rest) may be written in
 quotes, so a file written as JSON loads.
 
+A tab may stand inside quotes and in a comment. Between two tokens it is not white
+space to the YAML reader this tool uses, which follows YAML 1.1: the file is refused as
+not valid YAML, and the message gives the line and column of the tab.
+
 Address ranges decide scope and nothing else: the tool never sweeps a range. A single
 address listed in `include` is mapped in active mode like a listed host name.
 

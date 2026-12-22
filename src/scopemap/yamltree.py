@@ -212,7 +212,12 @@ def _describe(exc: yaml.YAMLError) -> str:
         mark = exc.problem_mark or exc.context_mark
         where = f"line {mark.line + 1}, column {mark.column + 1}: " if mark is not None else ""
         context = f" ({exc.context})" if exc.context else ""
-        return clean_text(f"{where}{exc.problem}{context}", 300)
+        # PyYAML follows YAML 1.1, which does not take a tab for white space
+        # between two tokens. YAML 1.2 does, so the message says what to do.
+        hint = (
+            "; a tab may only stand inside quotes or in a comment" if "'\\t'" in exc.problem else ""
+        )
+        return clean_text(f"{where}{exc.problem}{context}{hint}", 300)
     if isinstance(exc, yaml.reader.ReaderError):
         return clean_text(f"position {exc.position}: {exc.reason}", 300)
     return type(exc).__name__

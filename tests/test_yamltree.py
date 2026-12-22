@@ -157,6 +157,40 @@ def test_text_that_is_not_yaml(text: str) -> None:
     assert "\n" not in problem
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "a: b\t\n",
+        "a: 'b'\t\n",
+        "a:\tb\n",
+        "a: b\t# c\n",
+        "-\ta\n",
+        "a: [\tb ]\n",
+        "a: b\n\t\n",
+        "a:\n\t- b\n",
+    ],
+)
+def test_a_tab_between_two_tokens_is_not_white_space_to_this_reader(text: str) -> None:
+    # Rule 25 lets a tab stand in the file. PyYAML, which follows YAML 1.1,
+    # takes one inside quotes and in a comment and nowhere else; a YAML 1.2
+    # reader takes it for white space between tokens as well.
+    (problem,) = problems_of(text)
+    assert problem.startswith("not valid YAML: line ")
+    assert "found character '\\t' that cannot start any token" in problem
+    assert problem.endswith("; a tab may only stand inside quotes or in a comment")
+
+
+def test_a_tab_inside_quotes_or_in_a_comment_is_fine() -> None:
+    tree = read_tree("a: 'b\tc' # d\te\n\"f\tg\": h #\t\n")
+    assert tree == Map(
+        (
+            (Scalar("a", "plain", 1), Scalar("b\tc", "quoted", 1)),
+            (Scalar("f\tg", "quoted", 2), Scalar("h", "plain", 2)),
+        ),
+        1,
+    )
+
+
 def test_a_syntax_error_does_not_quote_the_line_it_is_on() -> None:
     text = "request:\n  headers:\n    X-Token: 'placeholder-value-for-the-test\n"
     (problem,) = problems_of(text)
