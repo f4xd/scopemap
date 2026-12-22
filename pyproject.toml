@@ -48,6 +48,7 @@ packages = ["src/scopemap"]
 
 [dependency-groups]
 dev = [
+    "h11>=0.16",
     "jsonschema>=4.23",
     "mypy>=1.18",
     "pytest>=8.3",

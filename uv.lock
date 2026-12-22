@@ -882,6 +882,7 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "h11" },
     { name = "jsonschema" },
     { name = "mypy" },
     { name = "pytest" },
@@ -901,6 +902,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "h11", specifier = ">=0.16" },
     { name = "jsonschema", specifier = ">=4.23" },
     { name = "mypy", specifier = ">=1.18" },
     { name = "pytest", specifier = ">=8.3" },

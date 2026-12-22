@@ -25,6 +25,7 @@ import httpx
 from scopemap._meta import HOMEPAGE, NAME, VERSION
 from scopemap.errors import OutOfScopeError
 from scopemap.events import EventLog
+from scopemap.hostnames import address_key
 from scopemap.ratelimit import Backoff, Throttle, parse_retry_after
 from scopemap.scope import Programme, Scope
 from scopemap.text import clean_text
@@ -137,6 +138,10 @@ def _failure(exc: BaseException) -> tuple[str, str]:
     reason = verification_failure(exc)
     if reason is not None:
         return "tls", reason
+    if isinstance(exc, httpx.LocalProtocolError):
+        # Raised on this side while writing the request. Its text can quote a
+        # request header, and header values are never kept.
+        return "protocol", "the request could not be written as the scope file asks"
     detail = str(exc) or type(exc).__name__
     if isinstance(exc, httpx.TimeoutException | TimeoutError):
         return "timeout", type(exc).__name__
@@ -221,6 +226,15 @@ class Gate:
             raise OutOfScopeError(host)
         if target.userinfo:
             raise ValueError("a URL with credentials is never requested")
+        if programme.request.unsendable:
+            # The scope file sets something for this programme that cannot be
+            # put on the wire. Its hosts are not contacted without it.
+            names = ", ".join(programme.request.unsendable)
+            raise FetchError(
+                "protocol",
+                f"programme {programme.name}: {names} cannot be sent as written, "
+                "so no request is made",
+            )
 
         state = self._hosts.setdefault(host, _HostState())
         backoff = self._settings.backoff
@@ -239,7 +253,10 @@ class Gate:
             if state.abandoned:
                 raise gave_up
             verify = state.verify_error is None
-            keys = [f"host:{host}", *(f"addr:{address}" for address in self._addresses(host))]
+            # Two names that resolve to one address share its pace, however the
+            # address is written.
+            shared = dict.fromkeys(f"addr:{address_key(a)}" for a in self._addresses(host))
+            keys = [f"host:{host}", *shared]
             try:
                 async with self._throttle.slot(keys=keys, rate=rate, limits=limits):
                     if state.abandoned:

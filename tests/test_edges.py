@@ -73,7 +73,7 @@ programmes:
         "version: 1\nprogrammes:\n  - ? [a, b]\n    : c\n",
         "version: 1\nprogrammes: ['just a string']\n",
         "version: 1\nprogrammes:\n  - [nested]\n",
-        'version: 1\nprogrammes:\n  - name: "bell\\a"\n    include: ["example.com"]\n',
+        "version: 1\nprogrammes:\n  - name: 7\n    include: ['example.com']\n",
         "version: 1\nprogrammes:\n  - name: a\n    include: 'example.com'\n",
         "version: 1\nprogrammes:\n  - name: a\n    include: [example.com]\n    request: {a: 5}\n",
     ],

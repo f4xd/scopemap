@@ -66,7 +66,8 @@ def format_ip(ip: IPAddress) -> str:
 
     IPv6 follows RFC 5952 on the 16-bit groups. An IPv4-mapped address is not
     given the mixed notation, because str() changed its mind about that
-    between Python versions.
+    between Python versions. Hosts and scope entries never arrive here in that
+    form: parse_host() turns them into the IPv4 address first.
     """
     if isinstance(ip, ipaddress.IPv4Address):
         return str(ip)
@@ -91,6 +92,25 @@ def format_ip(ip: IPAddress) -> str:
     return ":".join(hextets)
 
 
+def unmapped(address: IPAddress) -> IPAddress:
+    """The IPv4 address inside an IPv4-mapped IPv6 address; any other address as it is."""
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        return address.ipv4_mapped
+    return address
+
+
+def address_key(text: str) -> str:
+    """One spelling per address, so that two notations of it are paced as one.
+
+    Text that is not an address is returned as it came.
+    """
+    try:
+        address: IPAddress = ipaddress.ip_address(text)
+    except ValueError:
+        return text
+    return format_ip(unmapped(address))
+
+
 def _check_port(text: str) -> None:
     if not _PORT.fullmatch(text) or int(text) > 65535:
         raise InvalidHostError(f"invalid port {text!r}")
@@ -101,7 +121,10 @@ def _ipv6(text: str) -> Host:
         address = ipaddress.IPv6Address(text)
     except ValueError as exc:
         raise InvalidHostError(f"invalid IPv6 address {text!r}") from exc
-    return Host(format_ip(address), address)
+    # Rule 15 of the scope reference: an IPv4-mapped IPv6 address is the IPv4
+    # address it wraps, for matching and for everything after it.
+    plain = unmapped(address)
+    return Host(format_ip(plain), plain)
 
 
 def parse_host(raw: str, *, allow_port: bool = True) -> Host:
@@ -175,8 +198,7 @@ def is_local_address(text: str) -> bool:
         address: IPAddress = ipaddress.ip_address(text)
     except ValueError:
         return False
-    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
-        address = address.ipv4_mapped
+    address = unmapped(address)
     return any(
         address.version == network.version and address in network for network in _LOCAL_NETWORKS
     )

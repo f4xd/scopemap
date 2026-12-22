@@ -4,8 +4,10 @@
 
 First version.
 
-- Scope file, version 1: strict loading, matching by name and by address, per-programme
-  user agent, headers and rate limit. The tool does not run without one.
+- Scope file, version 1: loaded by the fifteen rules of the shared reference and held to
+  its conformance cases, matching by name and by address, per-programme user agent,
+  headers and rate limit. The tool does not run without one. A file that the reference
+  accepts and that still deserves a second look loads with a warning.
 - Passive sources behind one interface: crt.sh, Cert Spotter, the Wayback Machine,
   Common Crawl, urlscan.io and, with a key, VirusTotal.
 - Active mode behind `--active`: DNS with wildcard detection, HTTP probing with

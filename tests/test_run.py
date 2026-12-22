@@ -704,6 +704,40 @@ def test_a_redirect_or_icon_on_a_local_or_unresolved_name_is_not_requested() -> 
     assert lookups["late.example.com"] == "ok"
 
 
+def test_a_programme_with_a_header_that_cannot_be_sent_is_mapped_without_requests() -> None:
+    scope = parse_scope(
+        "version: 1\nprogrammes:\n"
+        "  - name: broken\n    include: ['www.example.com']\n"
+        '    request:\n      headers: { "X-Research": "handle\\r\\nX-Injected: yes" }\n'
+        "  - name: fine\n    include: ['app.example.org']\n"
+    )
+    world = FixtureWorld(
+        http={
+            "https://app.example.org/": [{"body": "<title>fine</title>"}],
+            "https://app.example.org/favicon.ico": [{"status": 404}],
+            "http://app.example.org/": [{"error": "connect"}],
+        },
+        dns={"www.example.com": {"a": ["192.0.2.10"]}, "app.example.org": {"a": ["192.0.2.20"]}},
+    )
+    ran = run_example(active=True, world=world, scope=scope, sources=())
+    assert world.unmatched == []
+    # The file loads, as the shared reference says it must, and says what is wrong with it.
+    (warning,) = ran.events[1]["warnings"]
+    assert "the value of 'X-Research' contains a control character and cannot be sent" in warning
+    # Nothing is sent to the programme that needs the header. The other one is mapped as usual.
+    assert world.hosts_contacted() == {"app.example.org"}
+    probes = {probe["url"]: probe for probe in ran.snapshot.http}
+    for url in ("https://www.example.com/", "http://www.example.com/"):
+        assert probes[url]["status"] is None
+        assert probes[url]["error"] == "protocol"
+        assert "X-Research cannot be sent as written" in probes[url]["detail"]
+    assert probes["https://app.example.org/"]["status"] == 200
+    assert ran.snapshot.run.summary["target_requests"] == 3
+    # The header's value is in no event and in no stored row.
+    assert "X-Injected" not in repr(ran.events)
+    assert "X-Injected" not in repr(ran.snapshot)
+
+
 # Cross-cutting --------------------------------------------------------------
 
 

@@ -26,7 +26,7 @@ from scopemap.runner import RunConfig, Runner, fixture_network, real_network
 from scopemap.scope import Scope, ScopeError, load_scope
 from scopemap.sources import SOURCE_CLASSES, SOURCE_NAMES
 from scopemap.state import STATE_FILE, State, StateError
-from scopemap.text import writable
+from scopemap.text import clean_text, writable
 from scopemap.virtualtime import VirtualTimeLoop
 
 EXIT_OK = 0
@@ -378,7 +378,7 @@ def render_plan(scope: Scope, config: RunConfig, environ: Mapping[str, str]) -> 
     lines += ["", "Programmes:"]
     for programme in scope.programmes:
         request = programme.request
-        lines.append(f"  {programme.name}")
+        lines.append(f"  {clean_text(programme.name)}")
         lines.append(f"    include: {', '.join(str(p) for p in programme.include)}")
         if programme.exclude:
             lines.append(f"    exclude: {', '.join(str(p) for p in programme.exclude)}")
@@ -387,9 +387,14 @@ def render_plan(scope: Scope, config: RunConfig, environ: Mapping[str, str]) -> 
             f"{request.rate_limit.concurrency} in flight"
         )
         if request.user_agent:
-            lines.append(f"    user agent: {request.user_agent}")
+            lines.append(f"    user agent: {clean_text(request.user_agent)}")
         if request.headers:
             lines.append(f"    extra headers: {', '.join(name for name, _ in request.headers)}")
+        if request.unsendable:
+            lines.append(
+                f"    no HTTP request would be sent to these hosts: "
+                f"{', '.join(request.unsendable)} cannot be sent as written"
+            )
 
     roots = scope.roots()
     lines += ["", "Passive sources that would be asked:"]
@@ -457,7 +462,7 @@ class Progress:
             else:
                 yield f"{run}: passive mode, nothing is sent to the hosts in scope"
         elif kind == "scope.loaded":
-            names = ", ".join(programme["name"] for programme in event["programmes"])
+            names = ", ".join(clean_text(programme["name"]) for programme in event["programmes"])
             yield f"scope: {len(event['programmes'])} programme(s): {names}"
         elif kind == "source.result":
             more = " (the source has more)" if event["truncated"] else ""
@@ -632,7 +637,7 @@ def _cmd_check(args: argparse.Namespace) -> int:
         for programme in scope.programmes:
             limit = programme.request.rate_limit
             _out(
-                f"  {programme.name}: {len(programme.include)} include, "
+                f"  {clean_text(programme.name)}: {len(programme.include)} include, "
                 f"{len(programme.exclude)} exclude, {limit.requests_per_second:g} requests a "
                 f"second per host, {limit.concurrency} in flight\n"
             )
@@ -640,9 +645,9 @@ def _cmd_check(args: argparse.Namespace) -> int:
     for host in args.hosts:
         decision = scope.check(host)
         if decision.in_scope:
-            verdict = f"in scope ({decision.programme_name})"
+            verdict = f"in scope ({clean_text(decision.programme_name or '')})"
         elif decision.reason == "excluded":
-            verdict = f"out of scope (excluded by {decision.excluded_by})"
+            verdict = f"out of scope (excluded by {clean_text(decision.excluded_by or '')})"
         elif decision.reason == "invalid":
             verdict = "out of scope (not a valid host)"
         else:

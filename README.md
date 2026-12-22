@@ -100,7 +100,10 @@ scopemap run --scope examples/scope.yaml --fixtures examples/fixtures --virtual-
 ## Scope file reference
 
 The format is shared with the JavaScript analyzer and fixed by
-[docs/scope-file.md](docs/scope-file.md), which is the reference. In short:
+[docs/scope-file.md](docs/scope-file.md), which is the reference. The two tools are meant
+to accept and refuse the same files. The shared cases in
+[tests/scope-cases.json](tests/scope-cases.json) are part of this test suite, which runs
+all of them. In short:
 
 ```yaml
 version: 1
@@ -122,6 +125,8 @@ programmes:
         concurrency: 4                 # in-flight requests for this programme; default 4
 ```
 
+How a host is matched:
+
 1. Hosts are compared case-insensitively in their ASCII (IDNA) form, without port and
    without a trailing dot.
 2. `*.example.com` matches `a.example.com` and `a.b.example.com`, not `example.com`. The
@@ -135,29 +140,61 @@ programmes:
 5. Everything else is out of scope: recorded as seen, not touched.
 6. Every redirect hop is checked before it is followed. A hop out of scope is recorded
    and not requested.
-7. Headers that spoof origin or identity are refused when the file is loaded:
-   `X-Forwarded-For`, `X-Forwarded-Host`, `X-Real-IP`, `X-Originating-IP`, `X-Client-IP`,
-   `X-Remote-IP`, `X-Remote-Addr`, `Forwarded`, `True-Client-IP`, `CF-Connecting-IP`, `Via`.
-8. Unknown keys are an error at every level, so that a typo cannot change scope. So are
-   a missing or unsupported `version`, an empty `programmes` list, a programme without a
-   name or with an empty `include`, and rates that are not positive numbers.
 
-Where the reference leaves something open, this tool takes the stricter reading and
-stops with an error:
+What stops a file from loading:
 
-- a key written twice in the same mapping (YAML would keep the last one silently);
-- two programmes with the same name;
-- a CIDR entry with host bits set, such as `192.0.2.5/28`;
-- an entry with a port, a scheme or a path;
-- `exclude:` with nothing after it (write `[]` for none);
-- a header value that is not a quoted string, or a `concurrency` that is not a whole
-  number;
-- the headers the HTTP client sets itself: `Host`, `Content-Length`,
-  `Transfer-Encoding`, `Connection`, `Keep-Alive`, `Upgrade`, `TE`, `Trailer`, `Expect`,
-  `Proxy-Authorization`, `Proxy-Connection`. A `Host` header would send a request
-  somewhere other than the host that was checked.
+7. A header that spoofs origin or identity: `X-Forwarded-For`, `X-Forwarded-Host`,
+   `X-Real-IP`, `X-Originating-IP`, `X-Client-IP`, `X-Remote-IP`, `X-Remote-Addr`,
+   `Forwarded`, `True-Client-IP`, `CF-Connecting-IP`, `Via`.
+8. An unknown key at any level, so that a typo cannot change scope. A missing or
+   unsupported `version`, an empty `programmes` list, a programme without a name or with
+   an empty `include`.
+9. An entry in `include` or `exclude` that is not a bare host, a wildcard, an IP address
+   or a CIDR range: anything with a scheme, a port, a path, credentials or whitespace.
+10. A CIDR range that is not written with its network address, such as `192.0.2.1/28`.
+11. An `include` or `exclude` that is not a list of strings, and a key with no value
+    (`exclude:` on its own; write `[]` for none).
+12. A key written twice in one mapping, and two programmes with the same name.
+13. A header name that is not a valid HTTP token, a header value that is not a string,
+    and the headers the HTTP client owns: `Host`, `Content-Length`, `Transfer-Encoding`,
+    `Connection`. A `Host` header would send a request somewhere other than the host that
+    was checked.
+14. A `requests_per_second` that is not a positive number (it may be fractional) and a
+    `concurrency` that is not a positive whole number.
 
-A wildcard over a whole top-level domain (`*.com`) is accepted with a warning.
+And one more rule about matching:
+
+15. An IPv4-mapped IPv6 address such as `::ffff:192.0.2.1` is matched as its IPv4
+    address. An entry written that way is read as an IPv4 entry, and the tool requests
+    the IPv4 form.
+
+Some files that the reference accepts deserve a second look. They load, and `check` and
+`run` print a warning:
+
+- a wildcard over a whole top-level domain (`*.com`);
+- a header value or user agent with a control character other than a tab in it, a line
+  break for instance. It cannot be written into a request, so no HTTP request is made to
+  the hosts of that programme: the plan says so, and each probe is recorded as failed
+  with the name of the setting;
+- a header value or user agent that is not ASCII: it is sent as UTF-8;
+- one header given twice in different case (`X-Team` and `x-team`): the last one is used;
+- a header that acts on the connection more than on the request (`Keep-Alive`,
+  `Upgrade`, `TE`, `Trailer`, `Expect`, `Proxy-Authorization`, `Proxy-Connection`): it is
+  sent as written;
+- an IPv6 range that contains the IPv4-mapped block, `::/0` for instance: mapped
+  addresses are IPv4 addresses, and such a range does not cover them;
+- a programme name with a control character or another character that does not print:
+  the name is a label for output, and it is used in a form that is safe to print.
+
+Where the reference says nothing, the reader keeps to the plain meaning of its words. A
+name or a user agent that is empty, made only of whitespace or not a string is refused.
+So are a rate of infinity, a wildcard in front of an IP address, an address in square
+brackets, a netmask after the slash (`192.0.2.0/255.255.255.240`), a file larger than
+1 MiB and a file that is not UTF-8.
+
+The file is read by PyYAML, which follows YAML 1.1. Write names, entries and header
+values in quotes: an unquoted `yes`, `no`, `on` or `off` is a boolean there, not a string,
+and the file is refused.
 
 Address ranges decide scope and nothing else: the tool never sweeps a range. A single
 address listed in `include` is mapped in active mode like a listed host name.

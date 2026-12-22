@@ -126,6 +126,20 @@
     {
       "host": "",
       "in_scope": false
+    },
+    {
+      "host": "::ffff:192.0.2.1",
+      "in_scope": true,
+      "programme": "alpha"
+    },
+    {
+      "host": "::ffff:203.0.113.5",
+      "in_scope": false
+    },
+    {
+      "host": "[::ffff:192.0.2.1]:8443",
+      "in_scope": true,
+      "programme": "alpha"
     }
   ],
   "invalid_files": [
@@ -184,6 +198,70 @@
     {
       "why": "invalid CIDR",
       "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"192.0.2.0/40\"]\n"
+    },
+    {
+      "why": "entry with a scheme",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"https://example.com\"]\n"
+    },
+    {
+      "why": "entry with a port",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com:8443\"]\n"
+    },
+    {
+      "why": "entry with a path",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com/app\"]\n"
+    },
+    {
+      "why": "entry with credentials",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"user@example.com\"]\n"
+    },
+    {
+      "why": "entry with whitespace",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example .com\"]\n"
+    },
+    {
+      "why": "CIDR with host bits set",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"192.0.2.1/28\"]\n"
+    },
+    {
+      "why": "exclude with no value",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    exclude:\n"
+    },
+    {
+      "why": "include is not a list",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: \"example.com\"\n"
+    },
+    {
+      "why": "duplicate key",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    include: [\"example.org\"]\n"
+    },
+    {
+      "why": "duplicate programme name",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n  - name: a\n    include: [\"example.org\"]\n"
+    },
+    {
+      "why": "header value that is not a string",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"X-Research\": 7 }\n"
+    },
+    {
+      "why": "header name that is not a token",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"X Research\": \"a\" }\n"
+    },
+    {
+      "why": "Host header",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"Host\": \"example.org\" }\n"
+    },
+    {
+      "why": "Content-Length header",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"content-length\": \"0\" }\n"
+    },
+    {
+      "why": "fractional concurrency",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      rate_limit: { concurrency: 2.5 }\n"
+    },
+    {
+      "why": "negative rate",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      rate_limit: { requests_per_second: -1 }\n"
     }
   ],
   "redirects": [
@@ -201,6 +279,20 @@
       "from": "https://www.example.com/a",
       "to": "https://cdn.example.net/x.js",
       "follow": false
+    }
+  ],
+  "valid_files": [
+    {
+      "why": "fractional rate is allowed",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      rate_limit: { requests_per_second: 0.5, concurrency: 1 }\n"
+    },
+    {
+      "why": "single IP address",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"198.51.100.7\"]\n"
+    },
+    {
+      "why": "IPv6 CIDR",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"2001:db8::/32\"]\n"
     }
   ]
 }

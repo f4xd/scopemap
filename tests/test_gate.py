@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import gzip
+import json
 import zlib
 
+import h11
 import httpx
 import pytest
 
@@ -20,7 +22,8 @@ from scopemap.gate import (
     real_transport,
 )
 from scopemap.ratelimit import Backoff
-from scopemap.scope import SPOOFING_HEADERS, parse_scope
+from scopemap.scope import SPOOFING_HEADERS, Scope, parse_scope
+from scopemap.urls import split_url
 from scopemap.virtualtime import run_virtual
 from tests.support import Net, conformance_scope, of_type, open_gate
 
@@ -677,3 +680,172 @@ def test_a_url_httpx_cannot_parse_is_a_fetch_error() -> None:
 
     run_virtual(main())
     assert net.requests == []
+
+
+UNSENDABLE = (
+    "version: 1\nprogrammes:\n"
+    "  - name: broken\n    include: ['www.example.com']\n"
+    '    request:\n      headers: { "X-Research": "handle\\r\\nX-Injected: yes" }\n'
+    "  - name: fine\n    include: ['app.example.org']\n"
+)
+
+
+def test_a_programme_whose_header_cannot_be_sent_gets_no_request_at_all() -> None:
+    scope = parse_scope(UNSENDABLE)
+    assert scope.programmes[0].request.unsendable == ("X-Research",)
+    assert dict(scope.programmes[0].request.headers)["X-Research"] == "handle\r\nX-Injected: yes"
+    net = Net(ok)
+
+    async def main() -> None:
+        async with open_gate(net, scope=scope) as (gate, events):
+            with pytest.raises(FetchError) as caught:
+                await gate.get("https://www.example.com/")
+            assert caught.value.kind == "protocol"
+            assert "X-Research cannot be sent as written" in caught.value.detail
+            # The name of the header is reported. Its value never is.
+            assert "X-Injected" not in caught.value.detail
+            assert "handle" not in caught.value.detail
+            assert gate.requests == 0
+            assert events == []
+            # Another programme in the same file is not affected.
+            assert (await gate.get("https://app.example.org/")).status == 200
+
+    run_virtual(main())
+    assert net.urls == ["https://app.example.org/"]
+
+
+def header_scope(value: str) -> Scope:
+    """A scope file whose one programme sends X-A with the given value."""
+    return parse_scope(
+        "version: 1\nprogrammes:\n  - name: a\n    include: ['example.com']\n"
+        f"    request:\n      headers: {{ 'X-A': {json.dumps(value)} }}\n"
+    )
+
+
+def test_what_can_be_written_into_a_request_is_decided_before_anything_is_sent() -> None:
+    # The reference accepts any string as a header value. The HTTP library
+    # refuses to write a line break or a NUL into a request, but it would write
+    # other control characters. The reader marks every one of them, and the
+    # gate sends nothing for a programme that has one.
+    def write(value: str) -> None:
+        raw: list[tuple[bytes, bytes]] = [
+            (b"Host", b"www.example.com"),
+            (b"X-A", value.encode("utf-8")),
+        ]
+        h11.Request(method="GET", target="/", headers=raw)
+
+    for value in ("line\r\nX-Injected: yes", "line\nbreak", "nul\x00byte", "form\x0cfeed"):
+        with pytest.raises(h11.LocalProtocolError):
+            write(value)
+        assert header_scope(value).programmes[0].request.unsendable == ("X-A",)
+    for value in ("bell\x07", "escape\x1b[31m", "del\x7f", "back\x08space"):
+        write(value)
+        assert header_scope(value).programmes[0].request.unsendable == ("X-A",)
+    for value in ("tab\tinside", "caf\xe9", "plain", ""):
+        write(value)
+        assert header_scope(value).programmes[0].request.unsendable == ()
+
+
+def test_an_error_while_writing_a_request_never_quotes_a_header() -> None:
+    def quoting(request: httpx.Request, verify: bool) -> httpx.Response:
+        raise httpx.LocalProtocolError("Illegal header value b'placeholder-value'")
+
+    net = Net(quoting)
+
+    async def main() -> None:
+        async with open_gate(net) as (gate, _):
+            with pytest.raises(FetchError) as caught:
+                await gate.get("https://www.example.com/")
+            assert caught.value.kind == "protocol"
+            assert "placeholder-value" not in caught.value.detail
+
+    run_virtual(main())
+    assert len(net.requests) == 1
+
+
+def test_connection_headers_the_reference_allows_are_sent_as_written() -> None:
+    scope = parse_scope(
+        """
+version: 1
+programmes:
+  - name: p
+    include: ["www.example.com"]
+    request:
+      headers: { "Expect": "100-continue", "TE": "trailers", "X-One": "a", "x-one": "b" }
+"""
+    )
+    net = Net(ok)
+
+    async def main() -> None:
+        async with open_gate(net, scope=scope) as (gate, _):
+            await gate.get("https://www.example.com/")
+
+    run_virtual(main())
+    headers = net.requests[0].headers
+    assert headers["expect"] == "100-continue"
+    assert headers["te"] == "trailers"
+    assert headers.get_list("x-one") == ["b"]
+
+
+def test_a_mapped_address_is_only_ever_requested_as_its_ipv4_address() -> None:
+    net = Net(ok)
+
+    async def main() -> None:
+        async with open_gate(net) as (gate, _):
+            # 192.0.2.0/28 is in scope, so the mapped spelling of 192.0.2.1 is too.
+            # URLs are normalised before they reach the gate, and the normal form
+            # of that host is the IPv4 address.
+            parts = split_url("https://[::ffff:192.0.2.1]:8443/a")
+            assert parts is not None
+            assert parts.url == "https://192.0.2.1:8443/a"
+            assert (await gate.get(parts.url)).status == 200
+            # The gate takes hosts in their normal form only, so the mapped
+            # spelling itself is never put on the wire.
+            for url in ("https://[::ffff:192.0.2.1]/", "https://[::ffff:203.0.113.5]/"):
+                with pytest.raises(OutOfScopeError):
+                    await gate.get(url)
+
+    run_virtual(main())
+    assert net.urls == ["https://192.0.2.1:8443/a"]
+
+
+def test_an_address_written_two_ways_is_paced_as_one_address() -> None:
+    net = Net(ok)
+    addresses = {
+        "a.example.org": ["192.0.2.50"],
+        "b.example.org": ["::ffff:192.0.2.50", "::FFFF:C000:232"],
+        "c.example.org": ["2001:db8::50"],
+        "d.example.org": ["2001:DB8:0:0::50", "not an address"],
+    }
+
+    async def main() -> None:
+        async with open_gate(net, addresses=lambda host: addresses.get(host, [])) as (gate, _):
+            await asyncio.gather(*(gate.get(f"https://{host}/") for host in addresses))
+
+    run_virtual(main())
+    assert dict(zip([r.url.host for r in net.requests], net.times, strict=True)) == {
+        "a.example.org": 0.0,
+        "c.example.org": 0.0,
+        "b.example.org": 0.5,
+        "d.example.org": 0.5,
+    }
+
+
+def test_a_value_that_is_not_ascii_is_sent_as_utf8() -> None:
+    scope = parse_scope(
+        "version: 1\nprogrammes:\n  - name: p\n    include: ['www.example.com']\n"
+        "    request:\n      user_agent: 'r\xe9sum\xe9/1.0'\n"
+        "      headers: { 'X-Research': 'caf\xe9 \N{SNOWMAN}' }\n"
+    )
+    assert scope.programmes[0].request.unsendable == ()
+    assert len(scope.warnings) == 2
+    net = Net(ok)
+
+    async def main() -> None:
+        async with open_gate(net, scope=scope) as (gate, _):
+            assert (await gate.get("https://www.example.com/")).status == 200
+
+    run_virtual(main())
+    raw = {name.lower(): value for name, value in net.requests[0].headers.raw}
+    assert raw[b"x-research"] == "caf\xe9 \N{SNOWMAN}".encode()
+    assert raw[b"user-agent"] == "r\xe9sum\xe9/1.0".encode()

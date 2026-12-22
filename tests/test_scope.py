@@ -9,6 +9,7 @@ import pytest
 
 from scopemap.hostnames import (
     InvalidHostError,
+    address_key,
     format_ip,
     is_local_address,
     parent_domains,
@@ -16,6 +17,7 @@ from scopemap.hostnames import (
 )
 from scopemap.scope import (
     CLIENT_OWNED_HEADERS,
+    CONNECTION_HEADERS,
     SPOOFING_HEADERS,
     ScopeError,
     load_scope,
@@ -107,10 +109,17 @@ programmes:
     assert len(found) == 5
 
 
-@pytest.mark.parametrize("version", ['"1"', "1.0", "true", "null", "[1]", "0"])
-def test_version_must_be_the_integer_one(version: str) -> None:
+@pytest.mark.parametrize("version", ['"1"', "true", "null", "[1]", "0", "2", "1.5", "-1", ".inf"])
+def test_version_must_be_one(version: str) -> None:
     text = f"version: {version}\nprogrammes:\n  - name: a\n    include: ['example.com']\n"
     assert any("version" in problem for problem in problems_of(text))
+
+
+def test_version_one_written_with_a_decimal_point_is_still_one() -> None:
+    # A YAML reader without separate integers cannot tell 1 from 1.0, so
+    # neither tool can refuse it.
+    text = "version: 1.0\nprogrammes:\n  - name: a\n    include: ['example.com']\n"
+    assert parse_scope(text).check("example.com").in_scope
 
 
 def test_duplicate_keys_are_refused() -> None:
@@ -149,7 +158,7 @@ programmes:
         "    request:\n      rate_limit: 2\n",
         "    request:\n      rate_limit: {burst: 5}\n",
         "    request:\n      user_agent: ''\n",
-        '    request:\n      user_agent: "bad\\nagent"\n',
+        "    request:\n      user_agent: 7\n",
         "    request:\n      timeout: 3\n",
     ],
 )
@@ -180,6 +189,22 @@ def test_wrong_shapes_are_refused(block: str) -> None:
         "127.1",
         "0x7f.0.0.1",
         "user@example.com",
+        "user:secret@example.com",
+        "[2001:db8::1]",
+        "[192.0.2.1]",
+        "[2001:db8::]/32",
+        "example.com?x=1",
+        "example.com#top",
+        "exam\tple.com",
+        "192.0.2.1/28",
+        "::ffff:192.0.2.1/124",
+        "192.0.2.0/255.255.255.240",
+        "192.0.2.0/0.0.0.15",
+        "192.0.2.0/",
+        "192.0.2.0/28/",
+        "192.0.2.0/+28",
+        "/28",
+        "example.com/",
     ],
 )
 def test_bad_patterns(pattern: str) -> None:
@@ -197,6 +222,9 @@ def test_pattern_kinds_and_text() -> None:
     assert str(parse_pattern("2001:db8::/32")) == "2001:db8::/32"
     assert str(parse_pattern("2001:DB8::1")) == "2001:db8::1"
     assert str(parse_pattern("b\xfccher.example")) == "xn--bcher-kva.example"
+    assert parse_pattern("::ffff:192.0.2.7").kind == "ip"
+    assert str(parse_pattern("::ffff:192.0.2.7")) == "192.0.2.7"
+    assert str(parse_pattern("::ffff:192.0.2.0/124")) == "192.0.2.0/28"
 
 
 def test_ipv6_and_idn_matching() -> None:
@@ -216,10 +244,52 @@ programmes:
     assert scope.check("shop.B\xdcCHER.example").in_scope
     assert scope.check("shop.xn--bcher-kva.example").in_scope
     assert not scope.check("xn--bcher-kva.example").in_scope
-    # An IPv4-mapped address is not the IPv4 address for scope purposes.
-    mapped = parse_scope(MINIMAL.replace('"example.com"', '"192.0.2.0/24"'))
-    assert mapped.check("192.0.2.9").in_scope
-    assert not mapped.check("::ffff:192.0.2.9").in_scope
+
+
+def test_an_ipv4_mapped_address_is_its_ipv4_address() -> None:
+    scope = parse_scope(
+        """
+version: 1
+programmes:
+  - name: mapped
+    include: ["192.0.2.0/24", "::ffff:198.51.100.7", "::ffff:203.0.113.0/124", "2001:db8::/32"]
+    exclude: ["192.0.2.66"]
+"""
+    )
+    # Hosts: every spelling of the wrapped address is the IPv4 address.
+    for spelling in ("192.0.2.9", "::ffff:192.0.2.9", "::FFFF:C000:209", "[::ffff:192.0.2.9]:8443"):
+        decision = scope.check(spelling)
+        assert decision.in_scope, spelling
+        assert decision.host == "192.0.2.9"
+    assert not scope.check("::ffff:192.0.3.9").in_scope
+    # An exclusion of the IPv4 address covers its mapped spelling too.
+    assert scope.check("::ffff:192.0.2.66").reason == "excluded"
+    # Entries written in the mapped form are IPv4 entries.
+    patterns = [str(pattern) for pattern in scope.programmes[0].include]
+    assert patterns == ["192.0.2.0/24", "198.51.100.7", "203.0.113.0/28", "2001:db8::/32"]
+    assert scope.check("198.51.100.7").in_scope
+    assert scope.check("203.0.113.15").in_scope
+    assert not scope.check("203.0.113.16").in_scope
+    assert scope.seed_hosts() == ["198.51.100.7"]
+    assert scope.warnings == ()
+    # Other ways of carrying an IPv4 address in an IPv6 one are left alone.
+    assert not scope.check("::192.0.2.9").in_scope
+    assert not scope.check("64:ff9b::192.0.2.9").in_scope
+    assert not scope.check("2002:c000:209::1").in_scope
+
+
+def test_an_ipv6_range_wider_than_the_mapped_block_gets_a_warning() -> None:
+    scope = parse_scope(MINIMAL.replace('"example.com"', '"::/0"'))
+    assert scope.check("2001:db8::1").in_scope
+    # The mapped spelling is an IPv4 address, and no IPv4 entry lists it.
+    assert not scope.check("::ffff:192.0.2.9").in_scope
+    assert not scope.check("192.0.2.9").in_scope
+    (warning,) = scope.warnings
+    assert "'::/0' does not cover IPv4-mapped addresses" in warning
+    whole = parse_scope(MINIMAL.replace('"example.com"', '"::ffff:0:0/96"'))
+    assert str(whole.programmes[0].include[0]) == "0.0.0.0/0"
+    assert whole.check("192.0.2.9").in_scope
+    assert whole.warnings == ()
 
 
 def test_a_hostname_never_matches_an_address_entry() -> None:
@@ -272,9 +342,10 @@ def test_refused_headers_in_any_case(name: str) -> None:
         "{ 'X Bad': 'x' }",
         "{ 'X-A': 5 }",
         "{ 'X-A': true }",
-        '{ "X-A": "line\\nbreak" }',
-        "{ 'X-A': 'caf\xe9' }",
-        "{ 'X-A': 'one', 'x-a': 'two' }",
+        "{ 'X-A': null }",
+        "{ 'X-A': ['a'] }",
+        "{ 'X:A': 'x' }",
+        "{ '': 'x' }",
         "{ 1: 'x' }",
     ],
 )
@@ -364,7 +435,10 @@ programmes:
         ("[2001:DB8::1]", "2001:db8::1"),
         ("[2001:db8::1]:443", "2001:db8::1"),
         ("2001:db8:0:0:0:0:0:1", "2001:db8::1"),
-        ("::ffff:192.0.2.1", "::ffff:c000:201"),
+        ("::ffff:192.0.2.1", "192.0.2.1"),
+        ("::FFFF:C000:201", "192.0.2.1"),
+        ("[::ffff:192.0.2.1]:8443", "192.0.2.1"),
+        ("::192.0.2.1", "::c000:201"),
         ("_dmarc.example.com", "_dmarc.example.com"),
         ("xn--bcher-kva.example", "xn--bcher-kva.example"),
         ("a\N{IDEOGRAPHIC FULL STOP}example.com", "a.example.com"),
@@ -503,3 +577,150 @@ def test_the_list_of_local_networks_is_exactly_this() -> None:
         "fe80::/10",
         "ff00::/8",
     }
+
+
+# What the reference accepts is accepted, with a warning where it is odd -----------
+
+
+@pytest.mark.parametrize("name", sorted(CONNECTION_HEADERS))
+def test_connection_headers_load_with_a_warning(name: str) -> None:
+    scope = parse_scope(scope_with(f"    request:\n      headers: {{ '{name.title()}': 'x' }}\n"))
+    assert scope.programmes[0].request.headers == ((name.title(), "x"),)
+    (warning,) = scope.warnings
+    assert f"header {name.title()!r} acts on the connection itself" in warning
+
+
+def test_two_spellings_of_one_header_load_and_the_last_one_is_used() -> None:
+    scope = parse_scope(
+        scope_with(
+            "    request:\n"
+            "      headers:\n"
+            "        { 'X-Team': 'one', 'X-Other': 'kept', 'x-team': 'two', 'X-TEAM': 'three' }\n"
+        )
+    )
+    assert scope.programmes[0].request.headers == (("X-Other", "kept"), ("X-TEAM", "three"))
+    assert len(scope.warnings) == 2
+    assert "header 'x-team' is also given as 'X-Team'; the last one is used" in scope.warnings[0]
+    assert "header 'X-TEAM' is also given as 'x-team'" in scope.warnings[1]
+
+
+def test_values_that_cannot_be_sent_load_and_are_marked() -> None:
+    scope = parse_scope(
+        scope_with(
+            "    request:\n"
+            '      user_agent: "agent\\abell"\n'
+            "      headers:\n"
+            '        X-Broken: "line\\r\\nX-Injected: 1"\n'
+            '        X-Nul: "a\\0b"\n'
+            '        X-Tab: "a\\tb"\n'
+            '        X-Accent: "caf\xe9"\n'
+            "        X-Fine: plain\n"
+        )
+    )
+    request = scope.programmes[0].request
+    assert request.unsendable == ("user_agent", "X-Broken", "X-Nul")
+    assert [name for name, _ in request.headers] == [
+        "X-Broken",
+        "X-Nul",
+        "X-Tab",
+        "X-Accent",
+        "X-Fine",
+    ]
+    assert dict(request.headers)["X-Broken"] == "line\r\nX-Injected: 1"
+    joined = "\n".join(scope.warnings)
+    assert "user_agent: it contains a control character and cannot be sent" in joined
+    assert "the value of 'X-Broken' contains a control character and cannot be sent" in joined
+    assert "the value of 'X-Nul' contains a control character" in joined
+    assert "the value of 'X-Accent' is not ASCII and is sent as UTF-8" in joined
+    assert "X-Tab" not in joined
+    assert "X-Fine" not in joined
+    assert len(scope.warnings) == 4
+    # A warning names the setting and never repeats a header value.
+    assert "X-Injected" not in joined
+    assert "X-Injected" not in repr(scope.describe())
+
+
+def test_a_programme_name_with_a_control_character_loads_with_a_warning() -> None:
+    scope = parse_scope(
+        'version: 1\nprogrammes:\n  - name: "bell\\a\\e[2Jname"\n    include: ["example.com"]\n'
+    )
+    # The name is a label for output, so it is kept in a form that is safe to print.
+    assert scope.programmes[0].name == "bell [2Jname"
+    assert scope.check("example.com").programme_name == "bell [2Jname"
+    assert scope.describe()["programmes"][0]["name"] == "bell [2Jname"
+    (warning,) = scope.warnings
+    assert "'name' contains a character that does not print" in warning
+    assert "it is used as 'bell [2Jname'" in warning
+    assert "\x07" not in warning
+    assert "\x1b" not in warning
+
+
+def test_names_are_compared_as_they_are_written() -> None:
+    # Two names that differ only in a character that does not print are two
+    # names, as the reference has it. They end up with the same label.
+    scope = parse_scope(
+        'version: 1\nprogrammes:\n  - name: "a\\ab"\n    include: ["example.com"]\n'
+        '  - name: "a b"\n    include: ["example.org"]\n'
+    )
+    assert [programme.name for programme in scope.programmes] == ["a b", "a b"]
+    assert scope.check("example.org").in_scope
+    assert len(scope.warnings) == 1
+    # The same name twice is refused, whatever else is wrong with the file.
+    problems = problems_of(
+        'version: 1\nprogrammes:\n  - name: "a\\ab"\n    include: ["example.com"]\n'
+        '  - name: "a\\ab"\n    include: []\n'
+    )
+    assert any("is used more than once" in problem for problem in problems)
+    assert any("'include' must list at least one pattern" in problem for problem in problems)
+
+
+@pytest.mark.parametrize("name", ['"\\a"', '" \\t "', '"\\e\\0"', "''", "7", "[a]", "null"])
+def test_a_name_with_nothing_to_read_is_no_name(name: str) -> None:
+    text = f"version: 1\nprogrammes:\n  - name: {name}\n    include: ['example.com']\n"
+    assert any("'name' is missing or empty" in problem for problem in problems_of(text))
+
+
+def test_a_user_agent_that_does_not_print_is_described_in_a_form_that_does() -> None:
+    scope = parse_scope(scope_with('    request:\n      user_agent: "agent\\e[31m/1.0\\tx"\n'))
+    request = scope.programmes[0].request
+    assert request.user_agent == "agent\x1b[31m/1.0\tx"
+    assert request.unsendable == ("user_agent",)
+    assert scope.describe()["programmes"][0]["user_agent"] == "agent [31m/1.0 x"
+    plain = parse_scope(scope_with("    request:\n      user_agent: 'two  spaces/1.0'\n"))
+    assert plain.describe()["programmes"][0]["user_agent"] == "two  spaces/1.0"
+    assert parse_scope(MINIMAL).describe()["programmes"][0]["user_agent"] is None
+
+
+def test_a_header_value_that_is_replaced_is_not_warned_about() -> None:
+    scope = parse_scope(
+        scope_with('    request:\n      headers: { "X-A": "line\\nbreak", "x-a": "fine" }\n')
+    )
+    request = scope.programmes[0].request
+    assert request.headers == (("x-a", "fine"),)
+    assert request.unsendable == ()
+    (warning,) = scope.warnings
+    assert "header 'x-a' is also given as 'X-A'; the last one is used" in warning
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("192.0.2.1", "192.0.2.1"),
+        ("::ffff:192.0.2.1", "192.0.2.1"),
+        ("::FFFF:C000:201", "192.0.2.1"),
+        ("0:0:0:0:0:ffff:c000:0201", "192.0.2.1"),
+        ("2001:DB8:0:0::1", "2001:db8::1"),
+        ("::192.0.2.1", "::c000:201"),
+        ("www.example.com", "www.example.com"),
+        ("not an address", "not an address"),
+        ("", ""),
+    ],
+)
+def test_address_key(text: str, expected: str) -> None:
+    assert address_key(text) == expected
+
+
+def test_a_mapped_local_address_is_a_local_address() -> None:
+    assert is_local_address("::ffff:127.0.0.1")
+    assert is_local_address("::ffff:10.0.0.1")
+    assert not is_local_address("::ffff:192.0.2.1")

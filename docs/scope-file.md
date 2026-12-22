@@ -33,6 +33,16 @@ programmes:
 7. These request headers are refused when the file is loaded, because they spoof origin or identity: `X-Forwarded-For`, `X-Forwarded-Host`, `X-Real-IP`, `X-Originating-IP`, `X-Client-IP`, `X-Remote-IP`, `X-Remote-Addr`, `Forwarded`, `True-Client-IP`, `CF-Connecting-IP`, `Via`. Header names are compared case-insensitively.
 8. Unknown keys are an error, at every level, so that a typo cannot silently change scope. A missing or unsupported `version`, an empty `programmes` list, a programme without a name or with an empty `include` are errors. `requests_per_second` and `concurrency` must be positive numbers.
 
+## Strictness, so that a file means the same thing to both tools
+
+9. Entries in `include` and `exclude` are bare hosts, wildcards, IP addresses or CIDR ranges. An entry with a scheme, a port, a path, credentials or whitespace is an error.
+10. A CIDR range must be written with its network address: `192.0.2.0/28` is valid, `192.0.2.1/28` (host bits set) is an error.
+11. `include` and `exclude` must be lists of strings. A key with no value (`exclude:` on its own) is an error.
+12. Duplicate keys in a mapping and duplicate programme names are errors.
+13. Header names must be valid HTTP tokens and header values must be strings. Headers the HTTP client owns are refused: `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`.
+14. `requests_per_second` is a positive number and may be fractional. `concurrency` is a positive integer; a fractional value is an error.
+15. An IPv4-mapped IPv6 address (`::ffff:192.0.2.1`) is matched as its IPv4 address.
+
 ## Shared conformance cases
 
 `scope-cases.json` (next to this file) holds the cases both implementations must pass. Each repository keeps an identical copy under its tests.
