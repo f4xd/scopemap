@@ -1,0 +1,1070 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/f4xd/scopemap/blob/main/src/scopemap/schemas/events.schema.json",
+  "title": "scopemap event stream, version 1",
+  "description": "One JSON object per line. Every object has t (milliseconds since the run started) and event. ts (wall-clock time) is only present when the run was started with --wall-clock.",
+  "type": "object",
+  "required": [
+    "t",
+    "event"
+  ],
+  "oneOf": [
+    {
+      "$ref": "#/$defs/run.start"
+    },
+    {
+      "$ref": "#/$defs/scope.loaded"
+    },
+    {
+      "$ref": "#/$defs/source.start"
+    },
+    {
+      "$ref": "#/$defs/source.result"
+    },
+    {
+      "$ref": "#/$defs/source.error"
+    },
+    {
+      "$ref": "#/$defs/source.skipped"
+    },
+    {
+      "$ref": "#/$defs/name.found"
+    },
+    {
+      "$ref": "#/$defs/name.skipped"
+    },
+    {
+      "$ref": "#/$defs/dns.resolved"
+    },
+    {
+      "$ref": "#/$defs/dns.wildcard"
+    },
+    {
+      "$ref": "#/$defs/http.probed"
+    },
+    {
+      "$ref": "#/$defs/cname.candidate"
+    },
+    {
+      "$ref": "#/$defs/ratelimit.backoff"
+    },
+    {
+      "$ref": "#/$defs/run.summary"
+    }
+  ],
+  "$defs": {
+    "t": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Milliseconds since the run started."
+    },
+    "ts": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Wall-clock time in UTC. Off by default so that a recorded run can be shared."
+    },
+    "programme": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "include": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "exclude": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "requests_per_second": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "concurrency": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "user_agent": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "header_names": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "name",
+        "include",
+        "exclude",
+        "requests_per_second",
+        "concurrency",
+        "user_agent",
+        "header_names"
+      ],
+      "additionalProperties": false
+    },
+    "hop": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string"
+        },
+        "status": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Null when the request failed."
+        }
+      },
+      "required": [
+        "url",
+        "status"
+      ],
+      "additionalProperties": false
+    },
+    "stopped": {
+      "type": "object",
+      "properties": {
+        "reason": {
+          "enum": [
+            "out_of_scope",
+            "max_redirects",
+            "loop",
+            "unsupported_scheme",
+            "invalid_location"
+          ]
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The redirect target that was not requested."
+        }
+      },
+      "required": [
+        "reason",
+        "url"
+      ],
+      "additionalProperties": false
+    },
+    "tls": {
+      "type": "object",
+      "properties": {
+        "verified": {
+          "type": "boolean",
+          "description": "False when the certificate did not pass verification and the request was repeated without it."
+        },
+        "verify_error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "subject": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "issuer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "names": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Subject common name and subject alternative names."
+        },
+        "not_before": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "not_after": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sha256": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "SHA-256 of the certificate."
+        }
+      },
+      "required": [
+        "verified",
+        "verify_error",
+        "version",
+        "subject",
+        "issuer",
+        "names",
+        "not_before",
+        "not_after",
+        "sha256"
+      ],
+      "additionalProperties": false
+    },
+    "favicon": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string"
+        },
+        "mmh3": {
+          "type": "integer",
+          "description": "MurmurHash3 (32-bit, signed) of the base64 text of the icon, the form favicon search engines use."
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "url",
+        "mmh3",
+        "sha256",
+        "bytes"
+      ],
+      "additionalProperties": false
+    },
+    "run.start": {
+      "description": "First event of every run.",
+      "type": "object",
+      "properties": {
+        "t": {
+          "$ref": "#/$defs/t"
+        },
+        "ts": {
+          "$ref": "#/$defs/ts"
+        },
+        "event": {
+          "const": "run.start"
+        },
+        "tool": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "stream": {
+          "const": 1,
+          "description": "Version of this event stream."
+        },
+        "mode": {
+          "enum": [
+            "passive",
+            "active"
+          ],
+          "description": "Active means DNS and HTTP requests are sent to in-scope hosts."
+        },
+        "run": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Number of the run in its workspace, or null when no state is kept."
+        }
+      },
+      "required": [
+        "t",
+        "event",
+        "tool",
+        "version",
+        "stream",
+        "mode",
+        "run"
+      ],
+      "additionalProperties": false
+    },
+    "scope.loaded": {
+      "description": "The scope file was read and is valid. Header values are never included.",
+      "type": "object",
+      "properties": {
+        "t": {
+          "$ref": "#/$defs/t"
+        },
+        "ts": {
+          "$ref": "#/$defs/ts"
+        },
+        "event": {
+          "const": "scope.loaded"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "programmes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/programme"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "t",
+        "event",
+        "sha256",
+        "programmes",
+        "warnings"
+      ],
+      "additionalProperties": false
+    },
+    "source.start": {
+      "description": "A passive source is about to be asked about one domain or host.",
+      "type": "object",
+      "properties": {
+        "t": {
+          "$ref": "#/$defs/t"
+        },
+        "ts": {
+          "$ref": "#/$defs/ts"
+        },
+        "event": {
+          "const": "source.start"
+        },
+        "source": {
+          "type": "string"
+        },
+        "query": {
+          "type": "string",
+          "description": "The domain or host the source is asked about."
+        },
+        "subdomains": {
+          "type": "boolean",
+          "description": "True when the question covers everything under the domain."
+        },
+        "authenticated": {
+          "type": "boolean",
+          "description": "True when an API key from the environment is used."
+        }
+      },
+      "required": [
+        "t",
+        "event",
+        "source",
+        "query",
+        "subdomains",
+        "authenticated"
+      ],
+      "additionalProperties": false
+    },
+    "source.result": {
+      "description": "A passive source answered.",
+      "type": "object",
+      "properties": {
+        "t": {
+          "$ref": "#/$defs/t"
+        },
+        "ts": {
+          "$ref": "#/$defs/ts"
+        },
+        "event": {
+          "const": "source.result"
+        },
+        "source": {
+          "type": "string"
+        },
+        "query": {
+          "type": "string"
+        },
+        "names": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Distinct host names in the answer."
+        },
+        "urls": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Distinct URLs in the answer."
+        },
+        "requests": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Requests sent to the source for this question."
+        },
+        "truncated": {
+          "type": "boolean",
+          "description": "True when the source had more than the tool asked for."
+        }
+      },
+      "required": [
+        "t",
+        "event",
+        "source",
+        "query",
+        "names",
+        "urls",
+        "requests",
+        "truncated"
+      ],
+      "additionalProperties": false
+    },
+    "source.error": {
+      "description": "A passive source failed. The run goes on without it.",
+      "type": "object",
+      "properties": {
+        "t": {
+          "$ref": "#/$defs/t"
+        },
+        "ts": {
+          "$ref": "#/$defs/ts"
+        },
+        "event": {
+          "const": "source.error"
+        },
+        "source": {
+          "type": "string"
+        },
+        "query": {
+          "type": "string"
+        },
+        "error": {
+          "enum": [
+            "timeout",
+            "network",
+            "http_status",
+            "rate_limited",
+            "invalid_response",
+            "refused"
+          ]
+        },
+        "status": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "HTTP status, when there was one."
+        },
+        "detail": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "event",
+        "source",
+        "query",
+        "error",
+        "status",
+        "detail"
+      ],
+      "additionalProperties": false
+    },
+    "source.skipped": {
+      "description": "A passive source was not asked at all.",
+      "type": "object",
+      "properties": {
+        "t": {
+          "$ref": "#/$defs/t"
+        },
+        "ts": {
+          "$ref": "#/$defs/ts"
+        },
+        "event": {
+          "const": "source.skipped"
+        },
+        "source": {
+          "type": "string"
+        },
+        "reason": {
+          "enum": [
+            "no_api_key"
+          ]
+        }
+      },
+      "required": [
+        "t",
+        "event",
+        "source",
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    "name.found": {
+      "description": "A host name or address was seen for the first time in this run.",
+      "type": "object",
+      "properties": {
+        "t": {
+          "$ref": "#/$defs/t"
+        },
+        "ts": {
+          "$ref": "#/$defs/ts"
+        },
+        "event": {
+          "const": "name.found"
+        },
+        "name": {
+          "type": "string"
+        },
+        "in_scope": {
+          "type": "boolean"
+        },
+        "programme": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The programme that owns the name, when it is in scope."
+        },
+        "source": {
+          "type": "string",
+          "description": "Where it was first seen: a source name, scope, names-file, redirect, tls-cert or page."
+        }
+      },
+      "required": [
+        "t",
+        "event",
+        "name",
+        "in_scope",
+        "programme",
+        "source"
+      ],
+      "additionalProperties": false
+    },
+    "name.skipped": {
+      "description": "Seen, not touched: nothing is sent to this name in this run.",
+      "type": "object",
+      "properties": {
+        "t": {
+          "$ref": "#/$defs/t"
+        },
+        "ts": {
+          "$ref": "#/$defs/ts"
+        },
+        "event": {
+          "const": "name.skipped"
+        },
+        "name": {
+          "type": "string"
+        },
+        "reason": {
+          "enum": [
+            "not_listed",
+            "excluded",
+            "depth_limit"
+          ]
+        },
+        "source": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "event",
+        "name",
+        "reason",
+        "source"
+      ],
+      "additionalProperties": false
+    },
+    "dns.resolved": {
+      "description": "Active mode: the result of resolving an in-scope name.",
+      "type": "object",
+      "properties": {
+        "t": {
+          "$ref": "#/$defs/t"
+        },
+        "ts": {
+          "$ref": "#/$defs/ts"
+        },
+        "event": {
+          "const": "dns.resolved"
+        },
+        "name": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "ok",
+            "nodata",
+            "nxdomain",
+            "servfail",
+            "timeout",
+            "error"
+          ]
+        },
+        "addresses": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "cname": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The CNAME chain, in order."
+        },
+        "wildcard": {
+          "type": "boolean",
+          "description": "True when the answer matches the wildcard answer of a parent domain."
+        }
+      },
+      "required": [
+        "t",
+        "event",
+        "name",
+        "status",
+        "addresses",
+        "cname",
+        "wildcard"
+      ],
+      "additionalProperties": false
+    },
+    "dns.wildcard": {
+      "description": "Active mode: a random name under this domain resolved, so the domain answers for any name.",
+      "type": "object",
+      "properties": {
+        "t": {
+          "$ref": "#/$defs/t"
+        },
+        "ts": {
+          "$ref": "#/$defs/ts"
+        },
+        "event": {
+          "const": "dns.wildcard"
+        },
+        "domain": {
+          "type": "string"
+        },
+        "addresses": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "cname": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "t",
+        "event",
+        "domain",
+        "addresses",
+        "cname"
+      ],
+      "additionalProperties": false
+    },
+    "http.probed": {
+      "description": "Active mode: the result of probing one URL of an in-scope host.",
+      "type": "object",
+      "properties": {
+        "t": {
+          "$ref": "#/$defs/t"
+        },
+        "ts": {
+          "$ref": "#/$defs/ts"
+        },
+        "event": {
+          "const": "http.probed"
+        },
+        "url": {
+          "type": "string"
+        },
+        "host": {
+          "type": "string"
+        },
+        "programme": {
+          "type": "string"
+        },
+        "status": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Status of the last response received, or null when there was none."
+        },
+        "final_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "chain": {
+          "type": "array",
+          "description": "Every request that was sent, in order.",
+          "items": {
+            "$ref": "#/$defs/hop"
+          }
+        },
+        "stopped": {
+          "description": "Why the redirect chain was not followed further, or null.",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/stopped"
+            }
+          ]
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "server": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "headers": {
+          "type": "object",
+          "description": "Technology headers of the last response, lower-case names.",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "content_type": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tls": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/tls"
+            }
+          ]
+        },
+        "favicon": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/favicon"
+            }
+          ]
+        },
+        "scripts": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "JavaScript URLs referenced by the page."
+        },
+        "error": {
+          "description": "Why there is no response, or null.",
+          "enum": [
+            null,
+            "timeout",
+            "connect",
+            "tls",
+            "protocol",
+            "backed_off",
+            "too_large",
+            "other"
+          ]
+        },
+        "detail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "t",
+        "event",
+        "url",
+        "host",
+        "programme",
+        "status",
+        "final_url",
+        "chain",
+        "stopped",
+        "title",
+        "server",
+        "headers",
+        "content_type",
+        "tls",
+        "favicon",
+        "scripts",
+        "error",
+        "detail"
+      ],
+      "additionalProperties": false
+    },
+    "cname.candidate": {
+      "description": "Active mode: a CNAME chain ends at a name that does not exist. For manual review only: the tool never tries to claim or register anything.",
+      "type": "object",
+      "properties": {
+        "t": {
+          "$ref": "#/$defs/t"
+        },
+        "ts": {
+          "$ref": "#/$defs/ts"
+        },
+        "event": {
+          "const": "cname.candidate"
+        },
+        "name": {
+          "type": "string"
+        },
+        "cname": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "target": {
+          "type": "string",
+          "description": "The last name in the chain."
+        },
+        "reason": {
+          "enum": [
+            "target_nxdomain"
+          ]
+        },
+        "review": {
+          "const": "manual"
+        }
+      },
+      "required": [
+        "t",
+        "event",
+        "name",
+        "cname",
+        "target",
+        "reason",
+        "review"
+      ],
+      "additionalProperties": false
+    },
+    "ratelimit.backoff": {
+      "description": "A host answered with rate limiting or was unavailable, or a request failed in transit. The tool waits before it sends that host anything else, or gives up on it.",
+      "type": "object",
+      "properties": {
+        "t": {
+          "$ref": "#/$defs/t"
+        },
+        "ts": {
+          "$ref": "#/$defs/ts"
+        },
+        "event": {
+          "const": "ratelimit.backoff"
+        },
+        "host": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "target",
+            "source"
+          ]
+        },
+        "reason": {
+          "enum": [
+            "rate_limited",
+            "unavailable",
+            "transport_error"
+          ]
+        },
+        "status": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "retry_after": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Seconds the server asked for in Retry-After, when it did."
+        },
+        "wait_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "gave_up": {
+          "type": "boolean",
+          "description": "True when nothing more is sent to this host in this run."
+        }
+      },
+      "required": [
+        "t",
+        "event",
+        "host",
+        "kind",
+        "reason",
+        "status",
+        "retry_after",
+        "wait_ms",
+        "attempt",
+        "gave_up"
+      ],
+      "additionalProperties": false
+    },
+    "run.summary": {
+      "description": "Last event of every run.",
+      "type": "object",
+      "properties": {
+        "t": {
+          "$ref": "#/$defs/t"
+        },
+        "ts": {
+          "$ref": "#/$defs/ts"
+        },
+        "event": {
+          "const": "run.summary"
+        },
+        "mode": {
+          "enum": [
+            "passive",
+            "active"
+          ]
+        },
+        "status": {
+          "enum": [
+            "complete",
+            "interrupted"
+          ]
+        },
+        "duration_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "names_in_scope": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "names_out_of_scope": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "urls_in_scope": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "js_urls": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sources_ok": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sources_failed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "source_requests": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "dns_lookups": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "resolved": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unresolved": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "wildcard_domains": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cname_candidates": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "probed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "responded": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "target_requests": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "backoffs": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "t",
+        "event",
+        "mode",
+        "status",
+        "duration_ms",
+        "names_in_scope",
+        "names_out_of_scope",
+        "urls_in_scope",
+        "js_urls",
+        "sources_ok",
+        "sources_failed",
+        "source_requests",
+        "dns_lookups",
+        "resolved",
+        "unresolved",
+        "wildcard_domains",
+        "cname_candidates",
+        "probed",
+        "responded",
+        "target_requests",
+        "backoffs"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
