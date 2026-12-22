@@ -156,9 +156,15 @@ def make_response(
     extensions: dict[str, Any] = {}
     if der is not None:
         extensions["network_stream"] = FakeNetworkStream(FakeTlsObject(der, tls_version))
+    # Header values go out as bytes, the way a server sends them, so that a
+    # fixture can hold values that are not valid text.
+    raw_headers = [
+        (name.encode("latin-1"), value.encode("latin-1", "replace"))
+        for name, value in (headers or {}).items()
+    ]
     return httpx.Response(
         status,
-        headers=dict(headers or {}),
+        headers=raw_headers,
         stream=BodyStream(data, chunk_size=chunk_size),
         extensions=extensions,
     )

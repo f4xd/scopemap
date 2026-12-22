@@ -22,3 +22,12 @@ def clean_optional(value: str | None, limit: int = 200) -> str | None:
     if value is None:
         return None
     return clean_text(value, limit) or None
+
+
+def writable(value: str) -> str:
+    """The text with anything that cannot be encoded as UTF-8 written as an escape.
+
+    Only half surrogate pairs are affected. Everything that reaches a file goes
+    through here last, so that odd input can never stop a run while it is saving.
+    """
+    return value.encode("utf-8", "backslashreplace").decode("utf-8")

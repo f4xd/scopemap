@@ -58,6 +58,12 @@ def split_url(raw: str) -> SplitUrl | None:
     if not text or len(text) > MAX_URL_LENGTH or _REJECT.search(text):
         return None
     try:
+        # Text decoded from JSON can hold half a surrogate pair, which is not a
+        # character and cannot be written anywhere.
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    try:
         parts = urlsplit(text)
         port = parts.port
         hostname = parts.hostname

@@ -121,6 +121,21 @@ def test_broken_markup_does_not_raise() -> None:
         ),
         (b"plain", "text/html; charset=no-such-charset", "plain"),
         (b"plain", "text/html; charset=zlib", "plain"),
+        # Codecs that are not character sets of web pages are not honoured.
+        (b"+ADw-b+AD4-", "text/html; charset=utf-7", "+ADw-b+AD4-"),
+        (b"\\x41\\p", "text/html; charset=unicode_escape", "\\x41\\p"),
+        (b"xn--bcher-kva", "text/html; charset=idna", "xn--bcher-kva"),
+        (b'<meta charset="utf-7">+ADw-', None, '<meta charset="utf-7">+ADw-'),
+        (
+            b"\x93quoted\x94",
+            "text/html; charset=windows-1252",
+            "\N{LEFT DOUBLE QUOTATION MARK}quoted\N{RIGHT DOUBLE QUOTATION MARK}",
+        ),
+        (
+            b"\x82\xb1\x82\xf1",
+            "text/html; charset=Shift_JIS",
+            "\N{HIRAGANA LETTER KO}\N{HIRAGANA LETTER N}",
+        ),
     ],
 )
 def test_decode_body(body: bytes, content_type: str | None, expected: str) -> None:

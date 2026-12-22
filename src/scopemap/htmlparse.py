@@ -22,6 +22,33 @@ _LOOKS_LIKE_HTML = re.compile(
 )
 
 
+_WEB_CODECS = frozenset(
+    {
+        "ascii",
+        "utf-8",
+        "utf-8-sig",
+        "utf-16",
+        "utf-16-le",
+        "utf-16-be",
+        "gbk",
+        "gb18030",
+        "gb2312",
+        "big5",
+        "shift_jis",
+        "euc_jp",
+        "iso2022_jp",
+        "euc_kr",
+        "koi8-r",
+        "koi8-u",
+        "mac-roman",
+        "cp866",
+        "cp874",
+        *(f"iso8859-{part}" for part in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16)),
+        *(f"cp{page}" for page in range(1250, 1259)),
+    }
+)
+
+
 @dataclass(frozen=True, slots=True)
 class Page:
     title: str | None = None
@@ -36,23 +63,37 @@ def is_html(content_type: str | None, body: bytes) -> bool:
     return _LOOKS_LIKE_HTML.match(body[:2048]) is not None
 
 
+def _web_codec(label: str) -> str | None:
+    """The Python codec for a charset label, if it names an encoding the web uses.
+
+    Python knows many codecs that are not character sets of web pages at all
+    (unicode_escape, utf-7, idna, rot13). A page does not get to pick those.
+    """
+    try:
+        name = codecs.lookup(label.strip()).name
+    except (LookupError, ValueError):
+        return None
+    return name if name in _WEB_CODECS else None
+
+
 def decode_body(body: bytes, content_type: str | None) -> str:
     """Decode a page with the charset it declares, falling back to UTF-8. Never raises."""
-    charset: str | None = None
+    label: str | None = None
     if content_type:
         match = _HEADER_CHARSET.search(content_type)
         if match:
-            charset = match.group(1)
-    if charset is None:
+            label = match.group(1)
+    if label is None:
         if body.startswith(codecs.BOM_UTF8):
-            charset = "utf-8-sig"
+            label = "utf-8-sig"
         elif body.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
-            charset = "utf-16"
+            label = "utf-16"
         else:
             meta = _META_CHARSET.search(body[:4096])
-            charset = meta.group(1).decode("ascii") if meta else "utf-8"
+            label = meta.group(1).decode("ascii") if meta else "utf-8"
+    codec = _web_codec(label) or "utf-8"
     try:
-        return body.decode(charset, errors="replace")
+        return body.decode(codec, errors="replace")
     except (LookupError, ValueError):
         return body.decode("utf-8", errors="replace")
 

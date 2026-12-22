@@ -26,6 +26,7 @@ from scopemap.runner import RunConfig, Runner, fixture_network, real_network
 from scopemap.scope import Scope, ScopeError, load_scope
 from scopemap.sources import SOURCE_CLASSES, SOURCE_NAMES
 from scopemap.state import STATE_FILE, State, StateError
+from scopemap.text import writable
 from scopemap.virtualtime import VirtualTimeLoop
 
 EXIT_OK = 0
@@ -600,7 +601,9 @@ def _cmd_run(args: argparse.Namespace) -> int:
     if not args.no_report:
         report_path = Path(args.report) if args.report else workspace / f"run-{run_id:04d}.html"
         report_path.parent.mkdir(parents=True, exist_ok=True)
-        report_path.write_text(render_report(snapshot, diff), encoding="utf-8", newline="\n")
+        report_path.write_text(
+            writable(render_report(snapshot, diff)), encoding="utf-8", newline="\n"
+        )
     if not args.quiet:
         _err(f"state:  {workspace / STATE_FILE} (run {run_id})")
         if events_target != "-":
@@ -713,7 +716,7 @@ def _cmd_report(args: argparse.Namespace) -> int:
         run_id = snapshot.run.id
         previous = state.previous(run_id) if run_id is not None else None
         diff = compare(state.snapshot(previous), snapshot) if previous is not None else None
-    text = render_report(snapshot, diff)
+    text = writable(render_report(snapshot, diff))
     if args.output == "-":
         _out(text)
         return EXIT_OK

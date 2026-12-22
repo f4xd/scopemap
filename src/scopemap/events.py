@@ -15,6 +15,7 @@ from typing import Any, Literal, TextIO
 
 from scopemap._meta import NAME, VERSION
 from scopemap.scope import Scope
+from scopemap.text import writable
 
 STREAM_VERSION = 1
 
@@ -58,7 +59,8 @@ class EventLog:
         record.update(fields)
         self.counts[event] += 1
         if self._sink is not None:
-            self._sink.write(json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n")
+            line = json.dumps(record, ensure_ascii=False, separators=(",", ":"))
+            self._sink.write(writable(line) + "\n")
             self._sink.flush()
         for listener in self._listeners:
             listener(record)

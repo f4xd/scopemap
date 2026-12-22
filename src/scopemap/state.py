@@ -20,6 +20,7 @@ from scopemap.model import (
     WildcardRow,
 )
 from scopemap.scope import Scope
+from scopemap.text import writable
 
 STATE_FILE = "state.sqlite3"
 SCHEMA_VERSION = 1
@@ -115,7 +116,11 @@ class StateError(Exception):
 
 
 def _dump(value: Any) -> str:
-    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    return writable(json.dumps(value, ensure_ascii=False, separators=(",", ":")))
+
+
+def _text(value: str | None) -> str | None:
+    return None if value is None else writable(value)
 
 
 def _strings(text: str) -> tuple[str, ...]:
@@ -199,7 +204,14 @@ class State:
             self._db.executemany(
                 "INSERT INTO names VALUES (?, ?, ?, ?, ?, ?)",
                 [
-                    (run_id, n.name, int(n.in_scope), n.programme, n.skipped, _dump(n.sources))
+                    (
+                        run_id,
+                        _text(n.name),
+                        int(n.in_scope),
+                        n.programme,
+                        n.skipped,
+                        _dump(n.sources),
+                    )
                     for n in snapshot.names
                 ],
             )
@@ -208,7 +220,7 @@ class State:
                 [
                     (
                         run_id,
-                        d.name,
+                        _text(d.name),
                         d.status,
                         _dump(d.addresses),
                         _dump(d.cname),
@@ -230,11 +242,11 @@ class State:
                 [
                     (
                         run_id,
-                        probe["url"],
-                        probe["host"],
+                        _text(probe["url"]),
+                        _text(probe["host"]),
                         probe["status"],
-                        probe["title"],
-                        probe["server"],
+                        _text(probe["title"]),
+                        _text(probe["server"]),
                         _dump(probe),
                     )
                     for probe in snapshot.http
@@ -243,7 +255,15 @@ class State:
             self._db.executemany(
                 "INSERT INTO urls VALUES (?, ?, ?, ?, ?, ?, ?)",
                 [
-                    (run_id, u.url, u.host, int(u.in_scope), u.programme, u.kind, _dump(u.sources))
+                    (
+                        run_id,
+                        _text(u.url),
+                        _text(u.host),
+                        int(u.in_scope),
+                        u.programme,
+                        u.kind,
+                        _dump(u.sources),
+                    )
                     for u in snapshot.urls
                 ],
             )
@@ -261,7 +281,7 @@ class State:
                         s.requests,
                         int(s.truncated),
                         s.error,
-                        s.detail,
+                        _text(s.detail),
                     )
                     for position, s in enumerate(snapshot.sources)
                 ],
