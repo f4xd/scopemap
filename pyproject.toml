@@ -1,0 +1,100 @@
+[project]
+name = "scopemap"
+dynamic = ["version"]
+description = "Scope-first reconnaissance mapper: passive by default, active probing only behind an explicit flag."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "f4xd" }]
+keywords = ["reconnaissance", "scope", "attack surface", "certificate transparency", "security"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Information Technology",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Security",
+    "Typing :: Typed",
+]
+dependencies = [
+    "cryptography>=44",
+    "dnspython>=2.7",
+    "httpx>=0.28,<1",
+    "idna>=3.7",
+    "pyyaml>=6.0.2",
+]
+
+[project.scripts]
+scopemap = "scopemap.cli:main"
+
+[project.urls]
+Source = "https://github.com/f4xd/scopemap"
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/scopemap/_meta.py"
+pattern = 'VERSION = "(?P<version>[^"]+)"'
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/scopemap"]
+
+[dependency-groups]
+dev = [
+    "jsonschema>=4.23",
+    "mypy>=1.18",
+    "pytest>=8.3",
+    "ruff>=0.14",
+    "types-jsonschema>=4.23",
+    "types-pyyaml>=6.0.12",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers --strict-config"
+xfail_strict = true
+filterwarnings = ["error"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests", "scripts"]
+
+[tool.ruff.lint]
+select = [
+    "A",     # shadowed builtins
+    "ASYNC", # asyncio pitfalls
+    "B",     # bugbear
+    "C4",    # comprehensions
+    "E",     # pycodestyle
+    "F",     # pyflakes
+    "I",     # import order
+    "N",     # naming
+    "PERF",  # performance
+    "PIE",
+    "PT",    # pytest style
+    "PTH",   # pathlib
+    "RET",
+    "RUF",
+    "S",     # bandit
+    "SIM",
+    "UP",    # modern syntax
+    "W",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106"]
+
+[tool.mypy]
+strict = true
+python_version = "3.11"
+files = ["src", "tests", "scripts"]
+warn_unreachable = true
+enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]

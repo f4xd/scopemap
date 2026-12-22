@@ -1,0 +1,206 @@
+{
+  "description": "Shared scope conformance cases for scopemap and bundlesift. Keep the two copies identical.",
+  "scope": "version: 1\nprogrammes:\n  - name: alpha\n    include: [\"example.com\", \"*.example.com\", \"192.0.2.0/28\", \"198.51.100.7\"]\n    exclude: [\"status.example.com\", \"*.corp.example.com\"]\n    request:\n      user_agent: \"conformance/1.0\"\n      headers: { \"X-Research\": \"tester\" }\n      rate_limit: { requests_per_second: 1, concurrency: 2 }\n  - name: beta\n    include: [\"*.example.org\", \"api.example.net\"]\n    exclude: [\"old.example.org\"]\n",
+  "match": [
+    {
+      "host": "example.com",
+      "in_scope": true,
+      "programme": "alpha"
+    },
+    {
+      "host": "EXAMPLE.com",
+      "in_scope": true,
+      "programme": "alpha"
+    },
+    {
+      "host": "example.com.",
+      "in_scope": true,
+      "programme": "alpha"
+    },
+    {
+      "host": "example.com:8443",
+      "in_scope": true,
+      "programme": "alpha"
+    },
+    {
+      "host": "www.example.com",
+      "in_scope": true,
+      "programme": "alpha"
+    },
+    {
+      "host": "a.b.example.com",
+      "in_scope": true,
+      "programme": "alpha"
+    },
+    {
+      "host": "status.example.com",
+      "in_scope": false
+    },
+    {
+      "host": "corp.example.com",
+      "in_scope": true,
+      "programme": "alpha"
+    },
+    {
+      "host": "vpn.corp.example.com",
+      "in_scope": false
+    },
+    {
+      "host": "a.b.corp.example.com",
+      "in_scope": false
+    },
+    {
+      "host": "notexample.com",
+      "in_scope": false
+    },
+    {
+      "host": "example.com.evil.test",
+      "in_scope": false
+    },
+    {
+      "host": "evil-example.com",
+      "in_scope": false
+    },
+    {
+      "host": "example.org",
+      "in_scope": false
+    },
+    {
+      "host": "app.example.org",
+      "in_scope": true,
+      "programme": "beta"
+    },
+    {
+      "host": "old.example.org",
+      "in_scope": false
+    },
+    {
+      "host": "x.old.example.org",
+      "in_scope": true,
+      "programme": "beta"
+    },
+    {
+      "host": "api.example.net",
+      "in_scope": true,
+      "programme": "beta"
+    },
+    {
+      "host": "www.api.example.net",
+      "in_scope": false
+    },
+    {
+      "host": "example.net",
+      "in_scope": false
+    },
+    {
+      "host": "192.0.2.1",
+      "in_scope": true,
+      "programme": "alpha"
+    },
+    {
+      "host": "192.0.2.15",
+      "in_scope": true,
+      "programme": "alpha"
+    },
+    {
+      "host": "192.0.2.16",
+      "in_scope": false
+    },
+    {
+      "host": "198.51.100.7",
+      "in_scope": true,
+      "programme": "alpha"
+    },
+    {
+      "host": "198.51.100.8",
+      "in_scope": false
+    },
+    {
+      "host": "203.0.113.5",
+      "in_scope": false
+    },
+    {
+      "host": "localhost",
+      "in_scope": false
+    },
+    {
+      "host": "",
+      "in_scope": false
+    }
+  ],
+  "invalid_files": [
+    {
+      "why": "missing version",
+      "scope": "programmes:\n  - name: a\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "unsupported version",
+      "scope": "version: 2\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "empty programmes",
+      "scope": "version: 1\nprogrammes: []\n"
+    },
+    {
+      "why": "programme without name",
+      "scope": "version: 1\nprogrammes:\n  - include: [\"example.com\"]\n"
+    },
+    {
+      "why": "empty include",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: []\n"
+    },
+    {
+      "why": "unknown top-level key",
+      "scope": "version: 1\nprogramme:\n  - name: a\n    include: [\"example.com\"]\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n"
+    },
+    {
+      "why": "unknown programme key (typo of exclude)",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"*.example.com\"]\n    excludes: [\"status.example.com\"]\n"
+    },
+    {
+      "why": "wildcard in the middle",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"api.*.example.com\"]\n"
+    },
+    {
+      "why": "bare wildcard",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"*\"]\n"
+    },
+    {
+      "why": "partial-label wildcard",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"*example.com\"]\n"
+    },
+    {
+      "why": "spoofing header",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"X-Forwarded-For\": \"127.0.0.1\" }\n"
+    },
+    {
+      "why": "spoofing header, different case",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      headers: { \"x-real-ip\": \"127.0.0.1\" }\n"
+    },
+    {
+      "why": "zero rate",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"example.com\"]\n    request:\n      rate_limit: { requests_per_second: 0 }\n"
+    },
+    {
+      "why": "invalid CIDR",
+      "scope": "version: 1\nprogrammes:\n  - name: a\n    include: [\"192.0.2.0/40\"]\n"
+    }
+  ],
+  "redirects": [
+    {
+      "from": "https://www.example.com/a",
+      "to": "https://app.example.org/b",
+      "follow": true
+    },
+    {
+      "from": "https://www.example.com/a",
+      "to": "https://status.example.com/",
+      "follow": false
+    },
+    {
+      "from": "https://www.example.com/a",
+      "to": "https://cdn.example.net/x.js",
+      "follow": false
+    }
+  ]
+}
