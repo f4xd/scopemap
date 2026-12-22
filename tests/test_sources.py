@@ -549,3 +549,32 @@ def test_allowlist_transport_blocks_everything_else() -> None:
 
     run_virtual(main())
     assert reached == ["https://crt.sh/"]
+
+
+def test_each_source_has_its_own_timeout() -> None:
+    timeouts = {source.name: source.timeout for source in all_sources()}
+    assert timeouts == {
+        "crtsh": 45.0,
+        "certspotter": 30.0,
+        "wayback": 45.0,
+        "commoncrawl": 60.0,
+        "urlscan": 30.0,
+        "virustotal": 30.0,
+    }
+
+    async def slow(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(1000.0)
+        return httpx.Response(200, json=[])
+
+    seen: dict[str, Any] = {}
+
+    def recording(request: httpx.Request) -> Any:
+        seen.update(request.extensions["timeout"])
+        return slow(request)
+
+    asked = ask(CrtSh(), recording)
+    assert asked.error.kind == "timeout"
+    assert seen["read"] == 45.0
+    assert seen["connect"] == 10.0
+    # The whole exchange is cut off after three times the source's timeout.
+    assert asked.times == [0.0]

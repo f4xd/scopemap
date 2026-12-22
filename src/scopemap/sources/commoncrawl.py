@@ -14,6 +14,7 @@ class CommonCrawl(Source):
     kind = "web archive"
     hosts = ("index.commoncrawl.org",)
     asks = "the URLs of a domain and its subdomains, or of one listed host, in the newest crawl"
+    timeout = 60.0
 
     def __init__(self) -> None:
         self._index: str | None = None

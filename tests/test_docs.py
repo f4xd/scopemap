@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import re
 from typing import Any
@@ -104,6 +105,18 @@ def test_every_event_and_field_is_documented() -> None:
             assert schema["description"] in text
     assert "--wall-clock" in text
     assert "scopemap schema" in text
+
+
+def test_the_event_reference_is_generated_from_the_schema() -> None:
+    spec = importlib.util.spec_from_file_location(
+        "render_event_reference", REPO / "scripts" / "render_event_reference.py"
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    assert script.updated(README) == README, "run scripts/render_event_reference.py"
+    assert script.render() in README
 
 
 def test_every_schema_field_has_a_description() -> None:

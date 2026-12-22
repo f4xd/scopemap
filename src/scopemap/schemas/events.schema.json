@@ -594,7 +594,7 @@
       "additionalProperties": false
     },
     "name.skipped": {
-      "description": "Seen, not touched: nothing is sent to this name in this run.",
+      "description": "Seen, not touched: no request is sent to this name in this run.",
       "type": "object",
       "properties": {
         "t": {
@@ -614,9 +614,10 @@
           "enum": [
             "not_listed",
             "excluded",
-            "depth_limit"
+            "depth_limit",
+            "local_address"
           ],
-          "description": "not_listed: no include entry matches. excluded: an exclude entry matches. depth_limit: in scope, but found too late in an active run to be mapped."
+          "description": "not_listed: no include entry matches. excluded: an exclude entry matches. depth_limit: in scope, but found too late in an active run to be mapped. local_address: in scope, but it only resolves to addresses on this machine or its own network."
         },
         "source": {
           "type": "string",
@@ -1056,7 +1057,7 @@
         "not_touched": {
           "type": "integer",
           "minimum": 0,
-          "description": "Names seen to which nothing was sent: out of scope, or found too late to be mapped."
+          "description": "Names seen to which no request was sent: out of scope, found too late to be mapped, or resolving only to local addresses."
         },
         "urls_in_scope": {
           "type": "integer",

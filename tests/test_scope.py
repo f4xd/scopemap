@@ -7,7 +7,13 @@ from pathlib import Path
 
 import pytest
 
-from scopemap.hostnames import InvalidHostError, format_ip, parent_domains, parse_host
+from scopemap.hostnames import (
+    InvalidHostError,
+    format_ip,
+    is_local_address,
+    parent_domains,
+    parse_host,
+)
 from scopemap.scope import (
     CLIENT_OWNED_HEADERS,
     SPOOFING_HEADERS,
@@ -435,3 +441,51 @@ def test_parent_domains() -> None:
     assert parent_domains("a.b.example.com") == ["b.example.com", "example.com"]
     assert parent_domains("example.com") == []
     assert parent_domains("localhost") == []
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "127.0.0.1",
+        "127.5.5.5",
+        "10.0.0.5",
+        "172.16.0.1",
+        "172.31.255.255",
+        "192.168.1.1",
+        "169.254.169.254",
+        "100.64.0.1",
+        "0.0.0.0",
+        "224.0.0.1",
+        "255.255.255.255",
+        "::1",
+        "::",
+        "fe80::1",
+        "fd00::1",
+        "ff02::1",
+        "::ffff:10.0.0.5",
+        "::ffff:127.0.0.1",
+    ],
+)
+def test_local_addresses(address: str) -> None:
+    assert is_local_address(address)
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "192.0.2.10",
+        "198.51.100.7",
+        "203.0.113.5",
+        "172.15.255.255",
+        "172.32.0.1",
+        "100.63.255.255",
+        "100.128.0.1",
+        "192.167.1.1",
+        "2001:db8::10",
+        "::ffff:192.0.2.10",
+        "not an address",
+        "",
+    ],
+)
+def test_addresses_that_are_not_local(address: str) -> None:
+    assert not is_local_address(address)

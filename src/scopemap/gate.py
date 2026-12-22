@@ -246,7 +246,11 @@ class Gate:
                         raise gave_up
                     self.requests += 1
                     fetched = await self._send(target, headers, verify, state.verify_error, limit)
-            except (httpx.TransportError, TimeoutError) as exc:
+            except (OutOfScopeError, FetchError):
+                raise
+            except Exception as exc:
+                # Whatever goes wrong with one request, it is that request that
+                # fails and is reported. The run goes on.
                 reason = verification_failure(exc)
                 if reason is not None and verify and not self._settings.strict_tls:
                     # The certificate is not trusted. Note why, then ask again

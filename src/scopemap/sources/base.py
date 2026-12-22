@@ -116,12 +116,12 @@ class SourceHttp:
         rng: random.Random,
         wall_now: Callable[[], datetime],
         rate: float = 1.0,
-        timeout: float = 30.0,
         backoff: Backoff | None = None,
         max_wait: float = 30.0,
     ) -> None:
         self._source = source
         self._transport = transport
+        timeout = source.timeout
         self._timeouts = httpx.Timeout(timeout, connect=min(timeout, 10.0)).as_dict()
         self._deadline = timeout * 3
         self._throttle = throttle
@@ -246,6 +246,8 @@ class Source(ABC):
     key_env: ClassVar[str | None] = None
     key_required: ClassVar[bool] = False
     subdomains_only: ClassVar[bool] = False
+    # Seconds one request to this source may take before it counts as failed.
+    timeout: ClassVar[float] = 30.0
 
     @abstractmethod
     async def fetch(self, query: Query, http: SourceHttp) -> Findings:

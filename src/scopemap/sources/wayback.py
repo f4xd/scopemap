@@ -12,6 +12,7 @@ class Wayback(Source):
     kind = "web archive"
     hosts = ("web.archive.org",)
     asks = "the archived URLs of a domain and its subdomains, or of one listed host"
+    timeout = 45.0
 
     async def fetch(self, query: Query, http: SourceHttp) -> Findings:
         response = await http.get(

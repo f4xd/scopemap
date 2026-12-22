@@ -16,7 +16,7 @@ from scopemap.dns import DnsMapper, Resolver, SystemResolver
 from scopemap.events import EventLog
 from scopemap.fixtures import FixtureWorld
 from scopemap.gate import Gate, GateSettings, TransportFactory, real_transport
-from scopemap.hostnames import parse_host
+from scopemap.hostnames import is_local_address, parse_host
 from scopemap.model import (
     BackoffRow,
     DnsRow,
@@ -59,7 +59,6 @@ class RunConfig:
     max_backoff: float = 60.0
     strict_tls: bool = False
     dns_rate: float = 20.0
-    source_timeout: float = 30.0
     seed: int | None = None
 
 
@@ -282,7 +281,6 @@ class Runner:
                 max_urls=self._config.max_urls,
                 rng=self._rng,
                 wall_now=self._wall_now,
-                timeout=self._config.source_timeout,
             )
             self._source_https.append(http)
             jobs.append(self._ask(source, http, roots))
@@ -429,6 +427,11 @@ class Runner:
             record = await dns.lookup(name)
             if record.answer.status != "ok":
                 return
+            if not self._reachable(record.answer.addresses):
+                # The name only points at this machine or its own network.
+                # That is not the target, so nothing is sent there.
+                self._inventory.leave_untouched(name, "local_address")
+                return
             self._addresses[name] = record.answer.addresses
         else:
             self._addresses[name] = (name,)
@@ -440,6 +443,16 @@ class Runner:
             if result.tls is not None:
                 for certificate_name in result.tls.names:
                     self._inventory.add_name(certificate_name, "tls-cert")
+
+    def _reachable(self, addresses: tuple[str, ...]) -> bool:
+        """Whether a name with these addresses may be probed.
+
+        It may when at least one address is public, or when a local address it
+        points at is itself listed in the scope file.
+        """
+        if any(not is_local_address(address) for address in addresses):
+            return True
+        return any(self._scope.check(address).in_scope for address in addresses)
 
     # Results -------------------------------------------------------------
 

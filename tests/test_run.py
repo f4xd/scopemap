@@ -565,6 +565,65 @@ programmes:
     }
 
 
+def test_names_that_only_point_at_local_addresses_are_left_alone() -> None:
+    dns = {
+        "www.example.com": {"a": ["192.0.2.10"]},
+        "localdev.example.com": {"a": ["127.0.0.1"]},
+        "router.example.com": {"a": ["192.168.1.1"]},
+        "metadata.example.com": {"a": ["169.254.169.254"]},
+        "internal.example.com": {"a": ["10.20.30.40"], "aaaa": ["fd00::40"]},
+        "mixed.example.com": {"a": ["10.20.30.41", "192.0.2.41"]},
+        "v6local.example.com": {"aaaa": ["::1"]},
+    }
+    answers = {"body": "<title>hello</title>", "headers": {"content-type": "text/html"}}
+    http: dict[str, list[dict[str, Any]]] = {}
+    for name in dns:
+        http[f"https://{name}/"] = [answers]
+        http[f"http://{name}/"] = [{"error": "connect"}]
+        http[f"https://{name}/favicon.ico"] = [{"status": 404}]
+    scope = parse_scope("version: 1\nprogrammes:\n  - name: p\n    include: ['*.example.com']\n")
+    world = FixtureWorld(http, dns)
+    ran = run_example(active=True, world=world, scope=scope, sources=(), extra_names=tuple(dns))
+    # Every name was looked up, but only the ones with a public address were sent anything.
+    assert set(dns) <= set(world.lookups)
+    assert world.hosts_contacted() == {"www.example.com", "mixed.example.com"}
+    untouched = {row.name: row.skipped for row in ran.snapshot.not_touched()}
+    assert untouched == {
+        "localdev.example.com": "local_address",
+        "router.example.com": "local_address",
+        "metadata.example.com": "local_address",
+        "internal.example.com": "local_address",
+        "v6local.example.com": "local_address",
+    }
+    skipped = {event["name"]: event["reason"] for event in ran.of("name.skipped")}
+    assert skipped == untouched
+    assert {row.name: row.addresses for row in ran.snapshot.dns}["router.example.com"] == (
+        "192.168.1.1",
+    )
+    assert ran.snapshot.run.summary["not_touched"] == 5
+
+    # Listing the address in the scope file is how to say it is the target.
+    listed = parse_scope(
+        "version: 1\nprogrammes:\n  - name: p\n"
+        "    include: ['*.example.com', '10.20.0.0/16', '127.0.0.0/8']\n"
+    )
+    again = FixtureWorld(http, dns)
+    allowed = run_example(
+        active=True, world=again, scope=listed, sources=(), extra_names=tuple(dns)
+    )
+    assert again.hosts_contacted() == {
+        "www.example.com",
+        "mixed.example.com",
+        "internal.example.com",
+        "localdev.example.com",
+    }
+    assert {row.name for row in allowed.snapshot.not_touched()} == {
+        "router.example.com",
+        "metadata.example.com",
+        "v6local.example.com",
+    }
+
+
 # Cross-cutting --------------------------------------------------------------
 
 

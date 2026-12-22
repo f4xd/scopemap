@@ -17,6 +17,8 @@ format:
 	uv run ruff format .
 	uv run ruff check --fix .
 
-# Rewrite examples/recorded-run.jsonl and examples/report.html from the fixtures.
+# Rewrite the generated files: the example run from the fixtures, and the event
+# reference in the README from the JSON Schema.
 example:
 	uv run python scripts/record_example.py
+	uv run python scripts/render_event_reference.py

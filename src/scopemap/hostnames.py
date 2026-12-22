@@ -17,6 +17,27 @@ MAX_HOST_LENGTH = 253
 
 IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 
+# Addresses that lead back to this machine or its own network, not to a target
+# on the internet: loopback, private, link-local, carrier-grade NAT, multicast
+# and reserved space. Documentation ranges are deliberately not in this list.
+_LOCAL_NETWORKS = tuple(
+    ipaddress.ip_network(network)
+    for network in (
+        "0.0.0.0/8",
+        "10.0.0.0/8",
+        "100.64.0.0/10",
+        "127.0.0.0/8",
+        "169.254.0.0/16",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "224.0.0.0/3",
+        "::/127",
+        "fc00::/7",
+        "fe80::/10",
+        "ff00::/8",
+    )
+)
+
 _LABEL = re.compile(r"[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?")
 _PORT = re.compile(r"[0-9]{1,5}")
 _NUMERIC_LABEL = re.compile(r"[0-9]+|0x[0-9a-f]*")
@@ -146,3 +167,16 @@ def parent_domains(name: str) -> list[str]:
     """Ancestors of a host name from the nearest up, without the top-level label."""
     labels = name.split(".")
     return [".".join(labels[i:]) for i in range(1, len(labels) - 1)]
+
+
+def is_local_address(text: str) -> bool:
+    """True for an address on this machine or its own network, false for a public one."""
+    try:
+        address: IPAddress = ipaddress.ip_address(text)
+    except ValueError:
+        return False
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped
+    return any(
+        address.version == network.version and address in network for network in _LOCAL_NETWORKS
+    )

@@ -94,7 +94,7 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "src/scopemap/report.py" = ["E501"] # HTML and CSS read better unbroken
-"tests/**" = ["S101", "S105", "S106"]
+"tests/**" = ["S101", "S104", "S105", "S106"]
 
 [tool.mypy]
 strict = true

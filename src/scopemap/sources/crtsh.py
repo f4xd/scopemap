@@ -15,6 +15,7 @@ class CrtSh(Source):
     hosts = ("crt.sh",)
     asks = "the certificates logged for names under a wildcard entry (q=%.<domain>)"
     subdomains_only = True
+    timeout = 45.0
 
     async def fetch(self, query: Query, http: SourceHttp) -> Findings:
         response = await http.get(

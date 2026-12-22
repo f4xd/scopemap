@@ -26,6 +26,7 @@ _SKIP_REASONS = {
     "not_listed": "not listed in the scope file",
     "excluded": "excluded by the scope file",
     "depth_limit": "in scope, but found too late in this run to be mapped",
+    "local_address": "in scope, but it only resolves to local or private addresses",
 }
 _STOP_REASONS = {
     "out_of_scope": "the next hop is out of scope and was not requested",
@@ -170,6 +171,14 @@ def _status(status: int | None) -> str:
     return f'<span class="status {_status_class(status)}">{e(text)}</span>'
 
 
+def _failure_count(snapshot: Snapshot) -> int:
+    """Source questions, DNS lookups and HTTP requests that got no usable answer."""
+    sources = sum(1 for row in snapshot.sources if row.status == "error")
+    lookups = sum(1 for row in snapshot.dns if row.status in ("timeout", "servfail", "error"))
+    requests = sum(1 for probe in snapshot.http if probe["error"] is not None)
+    return sources + lookups + requests
+
+
 def _summary(snapshot: Snapshot) -> str:
     summary = snapshot.run.summary
     tiles = [("Names in scope", summary.get("names_in_scope", 0))]
@@ -179,13 +188,10 @@ def _summary(snapshot: Snapshot) -> str:
             ("URLs that answer", summary.get("responded", 0)),
             ("CNAME candidates", summary.get("cname_candidates", 0)),
         ]
-    failures = summary.get("sources_failed", 0) + sum(
-        1 for probe in snapshot.http if probe["error"] is not None
-    )
     tiles += [
         ("JavaScript URLs", summary.get("js_urls", 0)),
         ("Seen, not touched", len(snapshot.not_touched())),
-        ("Things that failed", failures),
+        ("Things that failed", _failure_count(snapshot)),
     ]
     cells = "".join(
         f'<div class="tile"><dt>{e(label)}</dt><dd>{e(value)}</dd></div>' for label, value in tiles
@@ -318,6 +324,8 @@ def _name_flags(row: NameRow, dns: DnsRow | None) -> str:
         flags.append('<span class="chip bad">CNAME candidate</span>')
     if row.skipped == "depth_limit":
         flags.append('<span class="chip">not mapped in this run</span>')
+    if row.skipped == "local_address":
+        flags.append('<span class="chip warn">local address, not probed</span>')
     return "".join(flags)
 
 
@@ -468,7 +476,6 @@ def _failed(snapshot: Snapshot) -> str:
             "Every source that was asked answered.",
         )
     )
-    count = len([row for row in snapshot.sources if row.status == "error"])
     if snapshot.active:
         dns = [
             [_code(row.name), e(row.status)]
@@ -490,7 +497,6 @@ def _failed(snapshot: Snapshot) -> str:
             ]
             for row in snapshot.backoffs
         ]
-        count += len(dns) + len(http)
         parts.append("<h3>DNS lookups</h3>")
         parts.append(_table(["Name", "Problem"], dns, "Every lookup got an answer."))
         parts.append("<h3>HTTP requests without an answer</h3>")
@@ -506,7 +512,7 @@ def _failed(snapshot: Snapshot) -> str:
                 "No host asked the tool to slow down.",
             )
         )
-    return _section("failed", "What failed", count, *parts)
+    return _section("failed", "What failed", _failure_count(snapshot), *parts)
 
 
 def render_report(snapshot: Snapshot, diff: Diff | None = None) -> str:

@@ -643,3 +643,36 @@ def test_backoff_settings_are_used() -> None:
     run_virtual(main())
     assert len(net.requests) == 2
     assert 10.0 <= net.times[1] <= 12.5
+
+
+def test_an_unexpected_failure_inside_a_request_is_reported_not_raised() -> None:
+    def broken(request: httpx.Request, verify: bool) -> httpx.Response:
+        raise RuntimeError("something nobody planned for")
+
+    net = Net(broken)
+
+    async def main() -> None:
+        async with open_gate(net) as (gate, _):
+            with pytest.raises(FetchError) as caught:
+                await gate.get("https://www.example.com/")
+            assert caught.value.kind == "other"
+            assert "something nobody planned for" in caught.value.detail
+            # The gate is still usable for the next host.
+            with pytest.raises(FetchError):
+                await gate.get("https://app.example.org/")
+
+    run_virtual(main())
+    assert len(net.requests) == 2
+
+
+def test_a_url_httpx_cannot_parse_is_a_fetch_error() -> None:
+    net = Net(ok)
+
+    async def main() -> None:
+        async with open_gate(net) as (gate, _):
+            with pytest.raises(FetchError) as caught:
+                await gate.get("https://www.example.com/\x00")
+            assert caught.value.kind == "other"
+
+    run_virtual(main())
+    assert net.requests == []
