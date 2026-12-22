@@ -408,7 +408,12 @@ class Runner:
             addresses=lambda host: self._addresses.get(host, ()),
         )
         dns = self._dns
-        prober = Prober(self._gate, self._scope, observer=self._inventory.add_url)
+        prober = Prober(
+            self._gate,
+            self._scope,
+            observer=self._inventory.add_url,
+            clearance=lambda host: self._clearance(host, dns),
+        )
         done: set[str] = set()
         for _ in range(self._config.depth + 1):
             batch = sorted(
@@ -431,23 +436,34 @@ class Runner:
             if entry.in_scope and name not in done:
                 self._inventory.leave_untouched(name, "depth_limit")
 
+    async def _clearance(self, host: str, dns: DnsMapper) -> str | None:
+        """Why nothing may be sent to an in-scope host, or None when requests may go.
+
+        A name must have been looked up and must have an address that is not
+        local, unless a local address it points at is itself in scope. A listed
+        address needs no lookup.
+        """
+        if parse_host(host).ip is not None:
+            self._addresses[host] = (host,)
+            return None
+        record = await dns.lookup(host)
+        if record.answer.status != "ok":
+            return "not_resolved"
+        if not self._reachable(record.answer.addresses):
+            return "local_address"
+        self._addresses[host] = record.answer.addresses
+        return None
+
     async def _map(self, name: str, dns: DnsMapper, prober: Prober) -> None:
         """Resolve one in-scope name and, if it has an address, probe it over HTTPS and HTTP."""
-        host = parse_host(name)
-        netloc = name
-        if host.ip is None:
-            record = await dns.lookup(name)
-            if record.answer.status != "ok":
-                return
-            if not self._reachable(record.answer.addresses):
-                # The name only points at this machine or its own network.
-                # That is not the target, so nothing is sent there.
-                self._inventory.leave_untouched(name, "local_address")
-                return
-            self._addresses[name] = record.answer.addresses
-        else:
-            self._addresses[name] = (name,)
-            netloc = f"[{name}]" if host.ip.version == 6 else name
+        refusal = await self._clearance(name, dns)
+        if refusal == "local_address":
+            # The name only points at this machine or its own network.
+            # That is not the target, so nothing is sent there.
+            self._inventory.leave_untouched(name, "local_address")
+        if refusal is not None:
+            return
+        netloc = f"[{name}]" if ":" in name else name
         for scheme in ("https", "http"):
             result = await prober.probe(f"{scheme}://{netloc}/")
             self._probes[result.url] = result

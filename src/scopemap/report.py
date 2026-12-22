@@ -30,6 +30,8 @@ _SKIP_REASONS = {
 }
 _STOP_REASONS = {
     "out_of_scope": "the next hop is out of scope and was not requested",
+    "not_resolved": "the next hop is a name without an address and was not requested",
+    "local_address": "the next hop only resolves to local addresses and was not requested",
     "max_redirects": "too many redirects",
     "loop": "the redirects loop",
     "unsupported_scheme": "the next hop is not http or https",

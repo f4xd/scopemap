@@ -624,6 +624,86 @@ def test_names_that_only_point_at_local_addresses_are_left_alone() -> None:
     }
 
 
+def test_a_redirect_or_icon_on_a_local_or_unresolved_name_is_not_requested() -> None:
+    page = {"content-type": "text/html"}
+    dns: dict[str, dict[str, Any]] = {
+        "www.example.com": {"a": ["192.0.2.10"]},
+        "gone.example.com": {"a": ["192.0.2.11"]},
+        "icons.example.com": {"a": ["192.0.2.12"]},
+        "next.example.com": {"a": ["192.0.2.13"]},
+        "localdev.example.com": {"a": ["127.0.0.1"]},
+        "printer.example.com": {"a": ["192.168.1.20"]},
+    }
+    http: dict[str, list[dict[str, Any]]] = {
+        # A public page that sends visitors to a name on this machine.
+        "https://www.example.com/": [
+            {"status": 302, "headers": {"location": "http://localdev.example.com:8080/admin"}}
+        ],
+        "http://www.example.com/": [{"error": "connect"}],
+        # One that sends them to a name that does not exist.
+        "https://gone.example.com/": [
+            {"status": 301, "headers": {"location": "https://nowhere.example.com/"}}
+        ],
+        "http://gone.example.com/": [{"error": "connect"}],
+        # One whose icon lives on a printer in somebody's office.
+        "https://icons.example.com/": [
+            {
+                "headers": page,
+                "body": '<link rel="icon" href="https://printer.example.com/i.png"><title>i</title>',
+            }
+        ],
+        "http://icons.example.com/": [{"error": "connect"}],
+        "https://icons.example.com/favicon.ico": [{"body_base64": "AAECAw=="}],
+        # And one that redirects to an ordinary name, which is looked up first.
+        "https://next.example.com/": [
+            {"status": 302, "headers": {"location": "https://late.example.com/"}}
+        ],
+        "http://next.example.com/": [{"error": "connect"}],
+        "https://late.example.com/": [{"headers": page, "body": "<title>late</title>"}],
+        "https://late.example.com/favicon.ico": [{"status": 404}],
+        "http://late.example.com/": [{"error": "connect"}],
+    }
+    dns["late.example.com"] = {"a": ["192.0.2.14"]}
+    scope = parse_scope("version: 1\nprogrammes:\n  - name: p\n    include: ['*.example.com']\n")
+    world = FixtureWorld(http, dns)
+    seeds = ("www.example.com", "gone.example.com", "icons.example.com", "next.example.com")
+    ran = run_example(active=True, world=world, scope=scope, sources=(), extra_names=seeds)
+    assert world.unmatched == []
+    probes = {probe["url"]: probe for probe in ran.snapshot.http}
+
+    local = probes["https://www.example.com/"]
+    assert local["stopped"] == {
+        "reason": "local_address",
+        "url": "http://localdev.example.com:8080/admin",
+    }
+    assert [hop["url"] for hop in local["chain"]] == ["https://www.example.com/"]
+    missing = probes["https://gone.example.com/"]
+    assert missing["stopped"] == {"reason": "not_resolved", "url": "https://nowhere.example.com/"}
+    icons = probes["https://icons.example.com/"]
+    assert icons["favicon"]["url"] == "https://icons.example.com/favicon.ico"
+    followed = probes["https://next.example.com/"]
+    assert followed["stopped"] is None
+    assert [hop["url"] for hop in followed["chain"]] == [
+        "https://next.example.com/",
+        "https://late.example.com/",
+    ]
+
+    # The names were looked up before anything could be sent, and nothing was sent
+    # to the ones that turned out to be local or missing.
+    for name in ("localdev.example.com", "nowhere.example.com", "printer.example.com"):
+        assert name in world.lookups
+        assert name not in world.hosts_contacted()
+    assert world.lookups.index("late.example.com") < len(world.lookups)
+    untouched = {row.name: row.skipped for row in ran.snapshot.not_touched()}
+    assert untouched == {
+        "localdev.example.com": "local_address",
+        "printer.example.com": "local_address",
+    }
+    lookups = {event["name"]: event["status"] for event in ran.of("dns.resolved")}
+    assert lookups["nowhere.example.com"] == "nxdomain"
+    assert lookups["late.example.com"] == "ok"
+
+
 # Cross-cutting --------------------------------------------------------------
 
 

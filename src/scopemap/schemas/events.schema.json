@@ -147,12 +147,14 @@
         "reason": {
           "enum": [
             "out_of_scope",
+            "not_resolved",
+            "local_address",
             "max_redirects",
             "loop",
             "unsupported_scheme",
             "invalid_location"
           ],
-          "description": "Why the chain was not followed further."
+          "description": "Why the chain was not followed further. out_of_scope: the next hop is not in scope. not_resolved: the next hop is a name without an address. local_address: the next hop only resolves to addresses on this machine or its own network."
         },
         "url": {
           "type": [

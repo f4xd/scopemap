@@ -225,7 +225,9 @@ the programme's own headers, and nothing else: no cookies, no credentials, no ot
 method than GET.
 
 - Redirects are followed by hand, at most five hops, and each hop is checked against
-  scope first. A hop into another programme's host uses that programme's settings.
+  scope first. A hop to another name is only followed once that name has been looked up
+  and has an address that is not local. A hop into another programme's host uses that
+  programme's settings.
 - At most 256 KiB of a page is read. From it the tool keeps the title and the URLs of
   the scripts and the icon the page names.
 - It records the status, the `Server` header and a fixed list of technology headers
@@ -545,7 +547,7 @@ Last event of every run.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `reason` | one of `out_of_scope`, `max_redirects`, `loop`, `unsupported_scheme`, `invalid_location` | Why the chain was not followed further. |
+| `reason` | one of `out_of_scope`, `not_resolved`, `local_address`, `max_redirects`, `loop`, `unsupported_scheme`, `invalid_location` | Why the chain was not followed further. out_of_scope: the next hop is not in scope. not_resolved: the next hop is a name without an address. local_address: the next hop only resolves to addresses on this machine or its own network. |
 | `url` | string or null | The redirect target that was not requested. |
 
 #### The tls object

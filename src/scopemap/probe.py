@@ -7,7 +7,7 @@ recorded and not requested.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from functools import partial
 from typing import Any
@@ -42,6 +42,9 @@ TECHNOLOGY_HEADERS = (
 )
 
 Observer = Callable[[str, str], None]
+# Asked before a request goes to a host other than the one being probed. It
+# answers None to let the request go, or the reason it must not be sent.
+Clearance = Callable[[str], Awaitable[str | None]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,11 +137,13 @@ class Prober:
         scope: Scope,
         *,
         observer: Observer | None = None,
+        clearance: Clearance | None = None,
         max_redirects: int = MAX_REDIRECTS,
     ) -> None:
         self._gate = gate
         self._scope = scope
         self._observer = observer if observer is not None else lambda url, source: None
+        self._clearance = clearance
         self._max_redirects = max_redirects
         self._pages: Once[PageFacts] = Once()
         self._icons: Once[Favicon | None] = Once()
@@ -201,6 +206,10 @@ class Prober:
             if len(chain) > self._max_redirects:
                 stopped = Stopped("max_redirects", target.url)
                 break
+            refusal = await self._refusal(target.host, start.host)
+            if refusal is not None:
+                stopped = Stopped(refusal, target.url)
+                break
             current = target.url
 
         first = await self.page(start.url)
@@ -220,6 +229,12 @@ class Prober:
             favicon=favicon,
         )
 
+    async def _refusal(self, host: str, probed: str) -> str | None:
+        """Why a request to another host than the probed one must not be sent, if so."""
+        if host == probed or self._clearance is None:
+            return None
+        return await self._clearance(host)
+
     async def _favicon(self, facts: PageFacts) -> Favicon | None:
         """Hash the icon of a page that answered: the one it declares, else /favicon.ico."""
         origin = split_url(facts.url)
@@ -231,6 +246,8 @@ class Prober:
         for candidate in dict.fromkeys([*declared, f"{origin.origin}/favicon.ico"]):
             parts = split_url(candidate)
             if parts is None or not self._scope.check(parts.host).in_scope:
+                continue
+            if await self._refusal(parts.host, origin.host) is not None:
                 continue
             icon = await self._icons.get(candidate, partial(self._load_icon, candidate))
             if icon is not None:
