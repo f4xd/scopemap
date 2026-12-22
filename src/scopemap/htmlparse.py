@@ -91,11 +91,7 @@ def decode_body(body: bytes, content_type: str | None) -> str:
         else:
             meta = _META_CHARSET.search(body[:4096])
             label = meta.group(1).decode("ascii") if meta else "utf-8"
-    codec = _web_codec(label) or "utf-8"
-    try:
-        return body.decode(codec, errors="replace")
-    except (LookupError, ValueError):
-        return body.decode("utf-8", errors="replace")
+    return body.decode(_web_codec(label) or "utf-8", errors="replace")
 
 
 class _PageParser(HTMLParser):

@@ -193,12 +193,6 @@ class Scope:
             )
         return Decision(raw=host, host=parsed.name, in_scope=False)
 
-    def programme(self, name: str) -> Programme:
-        for programme in self.programmes:
-            if programme.name == name:
-                return programme
-        raise KeyError(name)
-
     def seed_hosts(self) -> list[str]:
         """Exact names and single addresses that are listed and in scope."""
         seeds: list[str] = []

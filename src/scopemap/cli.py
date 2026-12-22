@@ -394,12 +394,13 @@ def render_plan(scope: Scope, config: RunConfig, environ: Mapping[str, str]) -> 
     roots = scope.roots()
     lines += ["", "Passive sources that would be asked:"]
     asked = False
-    for source in SOURCE_CLASSES:
+    for source in SOURCE_CLASSES if roots else ():
         if source.name not in config.sources:
             continue
         key = environ.get(source.key_env or "", "").strip() if source.key_env else ""
         if source.key_required and not key:
             lines.append(f"  {source.name}: not asked, it needs {source.key_env}")
+            asked = True
             continue
         questions = [
             f"{root.domain} and everything under it" if root.subdomains else f"{root.domain} only"
